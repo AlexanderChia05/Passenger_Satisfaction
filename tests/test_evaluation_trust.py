@@ -66,3 +66,16 @@ def test_monotonic_rate_is_zero_for_a_monotone_model(test_slice):
     from src import config as C
     score = lambda d: d[C.RATING_COLS].astype(float).mean(axis=1).to_numpy() / 5  # noqa: E731
     assert monotonic_violation_rate(score, X.head(50)) == 0
+
+
+def test_psi_flags_shifted_batch_but_not_a_clean_one(test_slice):
+    """Drift monitor (src/trust.py): +90 min delays must read as a major shift."""
+    from src.features import load_raw, split_xy
+    from src.trust import fit_reference, psi_table
+    ref = fit_reference(split_xy(load_raw("train"))[0].head(5000))
+    X = test_slice[0]
+    assert (psi_table(ref, X)["status"] == "stable").all()
+    shifted = X.assign(**{c: X[c].fillna(0) + 90 for c in ["Departure Delay in Minutes", "Arrival Delay in Minutes"]})
+    flagged = psi_table(ref, shifted).set_index("feature")["status"]
+    assert flagged["Departure Delay in Minutes"] == "major shift"
+    assert flagged["Arrival Delay in Minutes"] == "major shift"

@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 from src import config as C  # noqa: E402
 from src.features import FEATURE_LABELS  # noqa: E402
 from src.features import validate_frame  # noqa: E402
-from src.models import BASELINES, MEMBER_MODELS, MODEL_INFO, predict_all  # noqa: E402
+from src.models import MEMBER_MODELS, MODEL_INFO, predict_all  # noqa: E402
 from src.evaluation import DISPLAY_METRICS as METRICS  # noqa: E402,F401
 
 
@@ -29,13 +29,18 @@ def _artifact_dir() -> Path:
     return C.ARTIFACTS_FULL if (C.ARTIFACTS_FULL / "models.joblib").exists() else C.ARTIFACTS
 
 
+# The app benchmarks members against the business-rule baseline only. train_full.py still fits the
+# majority-class Dummy as a sanity floor for the report, but it is never shown here.
+BASELINES = ["rule"]
+HIDDEN = ("team", "dummy")
+
 ART = _artifact_dir()
 EXP_DIR = ART / "experiments"
 
 GOOD, BAD, ACCENT, MUTED = "#4cc38a", "#e8675d", "#f0b43c", "#6f7987"
 TEXT, TEXT2, BG = "#e4e8ee", "#a7b0bd", "#0e1218"
 MODEL_COLORS = {"knn": "#5ab0ff", "svm": "#c792ea", "mlp": "#3ddc97", "xgb": "#f0b43c",
-                "rule": "#8b95a3", "dummy": "#4a5a73", "xgb_mono": "#ff8c42"}
+                "rule": "#8b95a3", "xgb_mono": "#ff8c42"}
 
 CSS = """
 <style>
@@ -62,19 +67,52 @@ h1, h2, h3, h4 { font-family:'Instrument Sans',sans-serif !important; font-weigh
 .brand .meta { font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--muted); margin-top:4px; line-height:1.5; }
 
 /* Split-flap verdict: the one signature detail, used only for the verdict */
-.flaps { display:flex; gap:4px; flex-wrap:wrap; margin:4px 0 12px; }
-.flap { width:2rem; height:2.8rem; display:grid; place-items:center; border-radius:4px;
-        font-family:'JetBrains Mono',monospace; font-weight:500; font-size:1.5rem;
-        background:linear-gradient(#1d232d 49%, #161b23 50%); box-shadow:inset 0 0 0 1px var(--line-strong);
-        animation:flip .32s cubic-bezier(.2,.7,.2,1) both; }
-.flap.good { color:var(--good); } .flap.bad { color:var(--bad); }
-@keyframes flip { from { transform:rotateX(70deg); opacity:0 } to { transform:none; opacity:1 } }
+.flaps { display:grid; grid-template-columns:repeat(12, minmax(0, 2.1rem)); gap:4px; margin:4px 0 12px; }
+.flap { position:relative; aspect-ratio:5/7; border-radius:4px; perspective:240px;
+        font-family:'JetBrains Mono',monospace; font-size:clamp(.85rem, 1.55vw, 1.5rem); line-height:1;
+        box-shadow:inset 0 0 0 1px var(--line-strong); }
+.flap::after { content:""; position:absolute; left:0; right:0; top:calc(50% - .5px); height:1px;
+               background:#0b0e13; z-index:90; }
+.flap .h { position:absolute; left:0; right:0; height:50%; overflow:hidden; z-index:1; }
+.flap .h.t { top:0; background:#1d232d; border-radius:4px 4px 0 0; }
+.flap .h.b { bottom:0; background:#171c24; border-radius:0 0 4px 4px; }
+.flap .h b { position:absolute; left:0; right:0; height:200%; display:grid; place-items:center; font-weight:500; }
+.flap .h.t b { top:0; } .flap .h.b b { bottom:0; }
+.flap .leaf { position:absolute; left:0; right:0; top:0; height:50%; transform-origin:50% 100%;
+              transform-style:preserve-3d; z-index:var(--z);
+              animation:leaf 95ms cubic-bezier(.45,0,.85,.5) var(--d) both; }
+.flap .leaf .h { height:100%; backface-visibility:hidden; }
+.flap .leaf .h.k { top:0; bottom:auto; transform:rotateX(180deg); border-radius:0 0 4px 4px; }
+@keyframes leaf { 0% { transform:rotateX(0deg); z-index:var(--z); }
+                  50% { z-index:var(--z); } 51% { z-index:var(--z2); }
+                  100% { transform:rotateX(-180deg); z-index:var(--z2); } }
+@media (prefers-reduced-motion: reduce) { .flap .leaf { animation-duration:1ms; animation-delay:0ms; } }
+
+/* Member agreement under the verdict */
+.votes-head { color:var(--text-2); font-size:.85rem; margin:-4px 0 8px; }
+.votes-head .muted { color:var(--muted); font-size:.78rem; }
+.votes { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 16px; }
+.vote { display:flex; align-items:baseline; gap:8px; padding:6px 10px; border:1px solid var(--line);
+        border-radius:8px; background:var(--panel); font-size:.82rem; }
+.vote .nm { color:var(--text-2); }
+.vote b { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-weight:500; }
+.vote .ag { color:var(--muted); font-size:.74rem; }
 
 /* Model cards */
 .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
 .card.base { background:transparent; border-style:dashed; }
 .card.lead { border-color:rgba(240,180,60,.55); }
+.card.sel { background:var(--raised); border-color:var(--text-2); }
+/* Predict page: member cards are clickable (an invisible button covers each card) */
+.st-key-model_cards { display:grid !important; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px !important; }
+.st-key-model_cards > * { width:auto !important; min-width:0; }
+[class*="st-key-mc_"] { position:relative; gap:0 !important; height:100%; }
+[class*="st-key-mc_"] .card { height:100%; }
+[class*="st-key-mc_"] [data-testid="stButton"] { position:absolute; inset:0; z-index:2; }
+[class*="st-key-mc_"] [data-testid="stButton"] button { width:100%; height:100%; opacity:0; cursor:pointer; }
+[class*="st-key-mc_"]:hover .card:not(.sel) { border-color:var(--line-strong); }
+[class*="st-key-mc_"]:has(button:focus-visible) .card { outline:2px solid var(--accent); outline-offset:2px; }
 .card .role { font-size:.75rem; color:var(--muted); }
 .card .name { font-size:1rem; font-weight:500; color:var(--text); margin-top:2px; }
 .card .pct { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.6rem; font-weight:500;
@@ -92,6 +130,8 @@ h1, h2, h3, h4 { font-family:'Instrument Sans',sans-serif !important; font-weigh
 .step .n { font-family:'JetBrains Mono',monospace; color:var(--muted); width:1.6rem; }
 .kpi { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px;
        min-height:5.5rem; height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:8px; min-width:0; }
+/* Streamlit gives markdown a -1rem bottom margin; boxed tiles then spill 16px past their slot and touch the next row */
+[data-testid="stMarkdownContainer"]:has(> .kpi, > .card, > .cards) { margin-bottom:0; }
 .kpi .l { font-size:.8rem; color:var(--text-2); line-height:1.35; }
 .kpi .v { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.05rem, 1.5vw, 1.5rem);
           font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -115,12 +155,22 @@ h3 { font-size:1.2rem !important; }
              font-size:.78rem; color:var(--muted); }
 .step .n, .step-head .n { min-width:2.4rem; white-space:nowrap; }
 
-/* Plain HTML tables (overview): wrap text instead of clipping */
-.table-wrap table { width:100%; border-collapse:collapse; font-size:.88rem; }
-.table-wrap th { text-align:left; font-weight:500; color:var(--text-2); padding:8px 12px; border-bottom:1px solid var(--line-strong); }
+/* Result tables (ui.table): hairline rows, mono right-aligned figures, scroll sideways on narrow screens */
+.table-wrap { overflow-x:auto; margin:4px 0 12px; border:1px solid var(--line); border-radius:12px; }
+.table-wrap table { width:100%; border-collapse:collapse; font-size:.86rem; }
+.table-wrap th { text-align:left; font-weight:500; font-size:.78rem; color:var(--text-2); padding:10px 12px;
+                 border-bottom:1px solid var(--line-strong); background:var(--panel); white-space:nowrap; }
 .table-wrap td { padding:8px 12px; border-bottom:1px solid var(--line); color:var(--text); vertical-align:top; line-height:1.45; }
-.table-wrap td.num { text-align:right; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }
+.table-wrap th, .table-wrap td { border-left:none !important; border-right:none !important; border-top:none !important; }
+.table-wrap tbody tr:last-child td { border-bottom:none; }
+.table-wrap tbody tr:hover td { background:var(--raised); }
+.table-wrap th.num, .table-wrap td.num { text-align:right; white-space:nowrap; }
+.table-wrap td.num { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:.82rem; }
 .table-wrap td.where { color:var(--text-2); }
+.table-wrap td.best { color:var(--accent); }
+.table-wrap td.pos { color:var(--good); }
+.table-wrap td.neg { color:var(--bad); }
+.table-wrap td:first-child { color:var(--text); }
 
 /* Buttons show their full label (wrap) instead of an ellipsis */
 .stButton button .stMarkdownEllipsis, .stButton button .stMarkdownEllipsis p,
@@ -140,7 +190,6 @@ h3 { font-size:1.2rem !important; }
 
 @media (max-width: 1100px) {
   .board h1 { font-size:1.6rem; }
-  .flap { width:1.6rem; height:2.3rem; font-size:1.2rem; }
   .cards { grid-template-columns:repeat(auto-fill,minmax(144px,1fr)); }
 }
 </style>
@@ -240,28 +289,21 @@ def load_trust():
     try:
         return joblib.load(ART / "trust.joblib")
     except Exception as exc:
-        artifact_failure("the trust & fairness artifacts", exc)
+        artifact_failure("the uncertainty and rule artifacts", exc)
 
 
-HEADLINE = "xgb"  # the model behind every single-number answer (Predict, Simulator, Planner, Trust)
+HEADLINE = "xgb"  # the model behind every single-number answer (Predict, Policy, Trust)
 
 
 def predict(X: pd.DataFrame) -> pd.DataFrame:
-    """P(satisfied) from every member model and baseline (no team ensemble)."""
-    models = {k: m for k, m in load_models().items() if k != "team"}
+    """P(satisfied) from every member model and the rule baseline (no team ensemble, no dummy)."""
+    models = {k: m for k, m in load_models().items() if k not in HIDDEN}
     return predict_all(models, X).drop(columns="team", errors="ignore")
 
 
 def p_headline(X: pd.DataFrame) -> np.ndarray:
     """P(satisfied) from the headline model only (fast path for searches)."""
     return load_models()[HEADLINE].predict_proba(X)[:, 1]
-
-
-def predict_stage(X: pd.DataFrame, stage: str) -> float:
-    """P(satisfied) from the stage-specific model (Landed = the full XGBoost)."""
-    if stage == "Landed":
-        return float(load_models()[HEADLINE].predict_proba(X)[0, 1])
-    return float(load_variants()[f"stage::{stage}"].predict_proba(X)[0, 1])
 
 
 def conformal_label(p: float, level: float, model: str = HEADLINE) -> tuple[str, bool]:
@@ -300,24 +342,42 @@ def cabin_rates() -> dict:
 
 
 # ---------- passenger state ----------
+# Example passengers are real hold-out passengers (row = index in data/raw/test.csv order), chosen to cover
+# both outcomes: three reported satisfied, two neutral or dissatisfied, and one where the members split.
+# `story` says who they are in plain words; `actual` is what they really answered in the survey.
 PRESETS = {
-    "Frustrated economy flyer": {
-        "Gender": "Female", "Customer Type": "disloyal Customer", "Age": 24, "Type of Travel": "Personal Travel",
-        "Class": "Eco", "Flight Distance": 620, "Departure Delay in Minutes": 45, "Arrival Delay in Minutes": 52,
-        "ratings": [2, 4, 2, 3, 2, 2, 3, 2, 3, 2, 3, 3, 3, 2]},
-    "Loyal business traveller": {
-        "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 42, "Type of Travel": "Business travel",
-        "Class": "Business", "Flight Distance": 2450, "Departure Delay in Minutes": 0, "Arrival Delay in Minutes": 0,
-        "ratings": [4, 4, 4, 4, 4, 5, 5, 5, 4, 4, 4, 4, 5, 4]},
-    "Business trip, long delay": {
-        "Gender": "Female", "Customer Type": "Loyal Customer", "Age": 36, "Type of Travel": "Business travel",
-        "Class": "Eco Plus", "Flight Distance": 1300, "Departure Delay in Minutes": 120, "Arrival Delay in Minutes": 135,
-        "ratings": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]},
-    "Borderline case": {
-        "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 51, "Type of Travel": "Business travel",
-        "Class": "Business", "Flight Distance": 900, "Departure Delay in Minutes": 15, "Arrival Delay in Minutes": 10,
-        "ratings": [2, 3, 2, 3, 4, 3, 4, 3, 4, 3, 4, 3, 4, 4]},
+    "Business trip, comfy flight": {  # hold-out row 19901
+        "story": "41, regular customer, business class on a 2,417-mile trip, on time. Seat, entertainment and crew rated 4-5 stars.",
+        "actual": "Satisfied", "row": 19901, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 41, "Type of Travel": "Business travel",
+        "Class": "Business", "Flight Distance": 2417, "Departure Delay in Minutes": 0, "Arrival Delay in Minutes": 0,
+        "ratings": [3, 3, 3, 3, 5, 4, 4, 5, 5, 5, 5, 4, 5, 5]},
+    "Holiday in economy, great wifi": {  # hold-out row 1715
+        "story": "54, regular customer, holiday trip in economy, on time. Wifi and online booking 5 stars, seat and food only 3.",
+        "actual": "Satisfied", "row": 1715, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 54, "Type of Travel": "Personal Travel",
+        "Class": "Eco", "Flight Distance": 2399, "Departure Delay in Minutes": 0, "Arrival Delay in Minutes": 0,
+        "ratings": [5, 3, 5, 4, 3, 5, 3, 3, 3, 2, 4, 2, 3, 3]},
+    "3 hours late, still happy": {  # hold-out row 8917
+        "story": "54, regular customer, business class, landed 190 minutes late. Almost every service rated 5 stars.",
+        "actual": "Satisfied", "row": 8917, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 54, "Type of Travel": "Business travel",
+        "Class": "Business", "Flight Distance": 641, "Departure Delay in Minutes": 141, "Arrival Delay in Minutes": 190,
+        "ratings": [5, 5, 5, 5, 5, 5, 5, 3, 5, 4, 5, 5, 4, 5]},
+    "Late holiday hop, so-so service": {  # hold-out row 9085
+        "story": "55, regular customer, short holiday flight in economy, about 1 hour late. Services rated 3-4 stars, check-in 1 star.",
+        "actual": "Not satisfied", "row": 9085, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 55, "Type of Travel": "Personal Travel",
+        "Class": "Eco", "Flight Distance": 280, "Departure Delay in Minutes": 52, "Arrival Delay in Minutes": 63,
+        "ratings": [3, 4, 3, 4, 3, 3, 3, 3, 3, 4, 3, 1, 3, 3]},
+    "Business class, average service": {  # hold-out row 18892
+        "story": "55, regular customer, business class on a long trip, on time. Every service rated only 2-4 stars.",
+        "actual": "Not satisfied", "row": 18892, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 55, "Type of Travel": "Business travel",
+        "Class": "Business", "Flight Distance": 2806, "Departure Delay in Minutes": 2, "Arrival Delay in Minutes": 0,
+        "ratings": [3, 3, 4, 3, 3, 4, 3, 3, 3, 3, 3, 2, 3, 2]},
+    "Occasional customer, models split": {  # hold-out row 3033
+        "story": "28, not a regular customer, business class, on time. Mixed 2-5 star ratings, so the four models disagree.",
+        "actual": "Satisfied", "row": 3033, "Gender": "Male", "Customer Type": "disloyal Customer", "Age": 28, "Type of Travel": "Business travel",
+        "Class": "Business", "Flight Distance": 692, "Departure Delay in Minutes": 3, "Arrival Delay in Minutes": 0,
+        "ratings": [4, 3, 3, 2, 4, 3, 3, 4, 5, 4, 5, 3, 4, 4]},
 }
+DEFAULT_PRESET = "Business trip, comfy flight"
 
 
 def key(col: str) -> str:
@@ -328,16 +388,32 @@ def key(col: str) -> str:
 def apply_preset(name: str):
     """Load a preset passenger into the input widgets."""
     p = PRESETS[name]
+    st.session_state["preset"] = name
     for col in C.CAT_COLS + [C.CLASS_COL] + C.NUM_COLS:
         st.session_state[key(col)] = p[col]
     for col, r in zip(C.RATING_COLS, p["ratings"]):
         st.session_state[key(col)] = r
 
 
+def preset_values(name: str) -> dict:
+    """Feature values of a preset passenger, keyed like the input widgets."""
+    p = PRESETS[name]
+    return {**{key(c): p[c] for c in C.CAT_COLS + [C.CLASS_COL] + C.NUM_COLS},
+            **{key(c): r for c, r in zip(C.RATING_COLS, p["ratings"])}}
+
+
+def loaded_preset() -> str | None:
+    """Name of the example passenger in the inputs, or None once any value was edited."""
+    name = st.session_state.get("preset")
+    if name not in PRESETS:
+        return None
+    return name if all(st.session_state.get(k) == v for k, v in preset_values(name).items()) else None
+
+
 def init_passenger():
     """Load the default preset on first visit."""
     if key("Age") not in st.session_state:
-        apply_preset("Borderline case")
+        apply_preset(DEFAULT_PRESET)
 
 
 def current_passenger() -> pd.DataFrame:
@@ -352,7 +428,7 @@ def current_passenger() -> pd.DataFrame:
     if problems:
         st.warning("The stored passenger was invalid ({p}); a preset passenger was loaded instead."
                    .format(p="; ".join(problems)))
-        apply_preset("Borderline case")
+        apply_preset(DEFAULT_PRESET)
         X = pd.DataFrame([{col: st.session_state[key(col)] for col in C.FEATURE_COLS}])
     return X
 
@@ -363,21 +439,63 @@ def rating_label(v: int) -> str:
 
 
 # ---------- cards ----------
-def flaps(word: str, good: bool) -> str:
-    """Split-flap board animation for the verdict word."""
-    cls = "good" if good else "bad"
-    tiles = "".join(f'<div class="flap {cls}" style="animation-delay:{i*45}ms">{"&nbsp;" if ch == " " else ch}</div>'
-                    for i, ch in enumerate(word.upper()))
-    return f'<div class="flaps">{tiles}</div>'
+FLAP_TILES = 12                    # fits the longest verdict, DISSATISFIED
+FLAP_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+FLAP_STEP_MS, FLAP_STAGGER_MS, FLAP_MAX_STEPS = 95, 40, 5
 
 
-def model_card(key_: str, p: float, threshold: float = 0.5) -> str:
-    """HTML card with one model's probability and verdict."""
+def _flap_chain(old: str, new: str) -> list[str]:
+    """Characters one tile shows on its way from old to new, stepping forward through the alphabet
+    like a real split-flap drum (shortened to the last few letters so the board settles quickly)."""
+    if old == new:
+        return [new]
+    i, j = FLAP_CHARS.index(old), FLAP_CHARS.index(new)
+    between = [FLAP_CHARS[(i + k) % len(FLAP_CHARS)] for k in range(1, (j - i) % len(FLAP_CHARS))]
+    return [old] + between[-FLAP_MAX_STEPS:] + [new]
+
+
+def flaps(word: str, good: bool, previous: str | None = None, previous_good: bool | None = None) -> str:
+    """Split-flap verdict board with a fixed 12 tiles.
+
+    When the verdict changes (or on first view, from a blank board) each tile flips through a few
+    letters to the new one: every flip is a leaf hinged on the middle line that falls from the top
+    half to the bottom half. Pure CSS, so it replays whenever Streamlit renders a new board.
+    """
+    def fit(w):
+        """Upper-case, left-aligned and padded to the board width."""
+        return "".join(c if c in FLAP_CHARS else " " for c in (w or "").upper()).ljust(FLAP_TILES)[:FLAP_TILES]
+
+    new, old = fit(word), fit(previous)
+    c_new = GOOD if good else BAD
+    c_old = (GOOD if previous_good else BAD) if previous_good is not None else TEXT2
+
+    def half(ch, side, color, extra=""):
+        """Top or bottom half of one character."""
+        glyph = "&nbsp;" if ch == " " else ch
+        return f'<span class="h {side}{extra}"><b style="color:{color}">{glyph}</b></span>'
+
+    tiles = []
+    for t, (o, n) in enumerate(zip(old, new)):
+        chain = _flap_chain(o, n) if previous != word else [n]
+        colors = [c_old] + [TEXT2] * (len(chain) - 2) + [c_new] if len(chain) > 1 else [c_new]
+        parts = [half(chain[-1], "t", colors[-1]), half(chain[0], "b", colors[0])]
+        steps = len(chain) - 1
+        for k in range(steps):
+            delay = t * FLAP_STAGGER_MS + k * FLAP_STEP_MS
+            parts.append(f'<span class="leaf" style="--d:{delay}ms;--z:{20 + steps - k};--z2:{40 + k}">'
+                         f'{half(chain[k], "t", colors[k])}{half(chain[k + 1], "b", colors[k + 1], " k")}</span>')
+        tiles.append(f'<div class="flap">{"".join(parts)}</div>')
+    return f'<div class="flaps" role="img" aria-label="{word}">{"".join(tiles)}</div>'
+
+
+def model_card(key_: str, p: float, threshold: float = 0.5, selected: bool = False) -> str:
+    """HTML card with one model's probability and verdict. `selected` marks the card whose drivers are shown."""
     info = MODEL_INFO[key_]
     good = p >= threshold
     kind = "base" if key_ in BASELINES else ("lead" if key_ == HEADLINE else "")
     color = GOOD if good else BAD
-    return (f'<div class="card {kind}"><div class="role">{info["role"]}</div><div class="name">{info["name"]}</div>'
+    return (f'<div class="card {kind}{" sel" if selected else ""}"><div class="role">{info["role"]}</div>'
+            f'<div class="name">{info["name"]}</div>'
             f'<div class="pct" style="color:{color}">{p*100:.1f}%</div>'
             f'<div class="bar"><i style="width:{p*100:.1f}%;background:{color}"></i></div>'
             f'<span class="chip {"good" if good else "bad"}">{"Satisfied" if good else "Dissatisfied"}</span></div>')
@@ -396,22 +514,48 @@ def kpi(label: str, value: str, color: str = TEXT, sub: str = "") -> str:
             f'{value}</div>{s}</div></div>')
 
 
-def html_table(df: pd.DataFrame, num=(), muted=(), fmt=None) -> str:
-    """Plain HTML table whose cells wrap (st.dataframe clips long text). `num` columns align right in mono,
-    `muted` columns use the secondary text colour, `fmt` maps a column to a format string."""
+def html_table(df: pd.DataFrame, fmt=None, best=(), low_best=(), signed=(), muted=(), num=None) -> str:
+    """House-style table for small result tables (st.dataframe clips text and ignores the theme).
+
+    Numeric columns align right in mono (auto-detected unless `num` is given). `fmt` maps a column to a
+    format string (default: floats 3 dp, ints with thousands separators). The highest value of each `best`
+    column (lowest for `low_best`) is shown in the accent colour; `signed` columns are green above 0, red below.
+    """
     import html as _h
     fmt = fmt or {}
-    head = "".join(f"<th{' style=\"text-align:right\"' if c in num else ''}>{_h.escape(str(c))}</th>" for c in df.columns)
+    num = set(df.select_dtypes("number").columns) if num is None else set(num)
+    top = {c: df[c].max() for c in best if c in df} | {c: df[c].min() for c in low_best if c in df}
+
+    def text(c, v):
+        if pd.isna(v):
+            return "-"
+        if c in fmt:
+            return fmt[c].format(v)
+        if isinstance(v, (float, np.floating)):
+            return f"{v:.3f}"
+        if isinstance(v, (int, np.integer)) and not isinstance(v, bool):
+            return f"{v:,}"
+        return str(v)
+
+    head = "".join(f'<th class="{"num" if c in num else ""}">{_h.escape(str(c))}</th>' for c in df.columns)
     body = ""
     for _, r in df.iterrows():
         cells = ""
         for c in df.columns:
             v = r[c]
-            txt = fmt[c].format(v) if c in fmt and pd.notna(v) else ("-" if pd.isna(v) else str(v))
-            cls = "num" if c in num else ("where" if c in muted else "")
-            cells += f'<td class="{cls}">{_h.escape(txt)}</td>'
+            cls = ["num"] if c in num else (["where"] if c in muted else [])
+            if c in top and pd.notna(v) and v == top[c]:
+                cls.append("best")
+            if c in signed and pd.notna(v) and v != 0:
+                cls.append("pos" if v > 0 else "neg")
+            cells += f'<td class="{" ".join(cls)}">{_h.escape(text(c, v))}</td>'
         body += f"<tr>{cells}</tr>"
     return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def table(df: pd.DataFrame, **kw):
+    """Render `html_table` (same arguments)."""
+    st.markdown(html_table(df, **kw), unsafe_allow_html=True)
 
 
 def step_head(*cols: tuple[str, str]) -> str:
@@ -427,6 +571,27 @@ def xgb_contributions(X: pd.DataFrame) -> pd.DataFrame:
     contrib = pipe.named_steps["model"].get_booster().predict(
         xgb.DMatrix(feats, feature_names=list(feats.columns)), pred_contribs=True)[0]
     df = pd.DataFrame({"feature": list(feats.columns), "value": feats.iloc[0].to_numpy(), "shap": contrib[:-1]})
+    df["label"] = df["feature"].map(lambda f: FEATURE_LABELS.get(f, f))
+    return df.reindex(df["shap"].abs().sort_values(ascending=False).index)
+
+
+OCCLUSION_BG = 20  # typical hold-out passengers each input is swapped with
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def member_contributions(model: str, X: pd.DataFrame) -> pd.DataFrame:
+    """Model-agnostic drivers for one passenger (KNN, SVM and MLP have no exact SHAP): for each input, how
+    many percentage points P(satisfied) drops when only that input is replaced by the values of 20 typical
+    hold-out passengers (occlusion). Positive = the passenger's own value pushes towards satisfied."""
+    bg = load_test_predictions()[C.FEATURE_COLS].sample(OCCLUSION_BG, random_state=C.SEED).reset_index(drop=True)
+    swapped = []
+    for f in C.FEATURE_COLS:
+        b = pd.concat([X[C.FEATURE_COLS]] * OCCLUSION_BG, ignore_index=True)
+        b[f] = bg[f].to_numpy()
+        swapped.append(b)
+    p = load_models()[model].predict_proba(pd.concat([X[C.FEATURE_COLS]] + swapped, ignore_index=True))[:, 1]
+    drop = p[0] - p[1:].reshape(len(C.FEATURE_COLS), OCCLUSION_BG).mean(axis=1)
+    df = pd.DataFrame({"feature": C.FEATURE_COLS, "shap": drop * 100})
     df["label"] = df["feature"].map(lambda f: FEATURE_LABELS.get(f, f))
     return df.reindex(df["shap"].abs().sort_values(ascending=False).index)
 

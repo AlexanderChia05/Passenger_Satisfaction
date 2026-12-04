@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from src import config as C
-from src.whatif import DEFAULT_COSTS, counterfactual, plan_budget
+from src.whatif import DEFAULT_COSTS, counterfactual
 
 
 def rating_model(d: pd.DataFrame) -> np.ndarray:
@@ -39,19 +39,6 @@ def test_counterfactual_rejects_bad_target(passenger, kwargs, message):
 def test_counterfactual_rejects_several_passengers(test_slice):
     with pytest.raises(ValueError, match="one passenger"):
         counterfactual(rating_model, test_slice[0].head(3), DEFAULT_COSTS)
-
-
-def test_plan_budget_never_overspends(test_slice):
-    X = test_slice[0].head(60)
-    steps, _ = plan_budget(lambda d: (rating_model(d) > 0.6).astype(float) * 0.4 + rating_model(d) * 0.5,
-                           X, DEFAULT_COSTS, budget=2_000)
-    spent = steps["cost (RM)"].sum() if len(steps) else 0
-    assert spent <= 2_000
-
-
-def test_plan_budget_rejects_negative_budget(test_slice):
-    with pytest.raises(ValueError, match="negative"):
-        plan_budget(rating_model, test_slice[0].head(5), DEFAULT_COSTS, budget=-1)
 
 
 # ---------------------------------------------------------------- deployed artifacts

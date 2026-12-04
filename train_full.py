@@ -4,7 +4,7 @@
     python train_full.py --steps tune final   # run selected steps only
     python train_full.py --force              # redo tuning even if tuned params exist
     python train_full.py --smoke --out tmp/   # tiny run to check the code works (NOT real results)
-    python train_status.py                    # live progress in another terminal (or Experiment lab page)
+    python train_status.py                    # live progress in another terminal (or Results page)
 
 Steps (in order):
   baselines  Dummy + Rule, K-fold CV on the full training set
@@ -217,8 +217,12 @@ def step_missing(run):
 
 
 def _mi(X_, y_):
-    """Mutual information of each feature with the target (fixed seed)."""
-    return mutual_info_classif(X_, y_, random_state=C.SEED)
+    """Mutual information of each feature with the target (fixed seed).
+    Flags, cabin level, unrated count and the 1-5 ratings take few distinct values, so they are
+    scored as discrete; the default would treat every column as continuous (k-NN density estimate)."""
+    X_ = np.asarray(X_, dtype=float)
+    discrete = np.array([len(np.unique(col)) <= 15 for col in X_.T])
+    return mutual_info_classif(X_, y_, discrete_features=discrete, random_state=C.SEED)
 
 
 def step_features(run):
@@ -380,7 +384,9 @@ def step_analysis(run):
     best = max(keys, key=lambda k: metrics_from_proba(y, probs[k])["F1"])
     params = tuned_params(run)
     build = {m.KEY: m.ensemble(**params[m.KEY]) for m in MEMBERS}
-    best_member = max([m.KEY for m in MEMBERS], key=lambda k: metrics_from_proba(y, probs[k])["F1"])
+    # pick the reference member on training CV (out-of-fold F1), never on the hold-out labels
+    oof = pd.read_parquet(run.path("oof_final.parquet"))
+    best_member = max([m.KEY for m in MEMBERS], key=lambda k: metrics_from_proba(oof["y_true"], oof[k])["F1"])
 
     # parallel part: 5x2cv paired t-tests + learning curves
     others = [k for k in build if k != best_member] + ["rule"]

@@ -25,28 +25,38 @@ with st.spinner("Loading the trained models..."):
 m = ui.load_metrics()
 full = m.get("mode") == "full"
 
-pages = [
-    st.Page("views/overview.py", title="Project overview", icon=":material/dashboard:", default=True),
-    st.Page("views/predict.py", title="Predict passenger", icon=":material/flight:"),
-    st.Page("views/simulator.py", title="Service simulator", icon=":material/tune:"),
-    st.Page("views/planner.py", title="Budget planner", icon=":material/savings:"),
-    st.Page("views/policy.py", title="Decision policy", icon=":material/rule:"),
-    st.Page("views/trust.py", title="Trust & fairness", icon=":material/verified_user:"),
-    st.Page("views/explain.py", title="Explain the models", icon=":material/insights:"),
-    st.Page("views/scoreboard.py", title="Model scoreboard", icon=":material/leaderboard:"),
-    st.Page("views/lab.py", title="Experiment lab", icon=":material/science:"),
-]
+# Pages follow the order of the work: the problem, the data, building and comparing models, explaining them,
+# then using the chosen model. The Overview page maps every checklist step to the page that shows it.
+pages = {
+    "Start": [
+        st.Page("views/overview.py", title="Overview", icon=":material/map:", default=True),
+    ],
+    "1 · Data": [
+        st.Page("views/data.py", title="The data", icon=":material/table_view:"),
+    ],
+    "2 · Models": [
+        st.Page("views/results.py", title="How the models were built", icon=":material/science:"),
+        st.Page("views/compare.py", title="Compare the models", icon=":material/compare_arrows:"),
+    ],
+    "3 · Explain": [
+        st.Page("views/explain.py", title="Why the model decides", icon=":material/insights:"),
+    ],
+    "4 · Use": [
+        st.Page("views/predict.py", title="Try a passenger", icon=":material/flight:"),
+        st.Page("views/policy.py", title="Who gets a voucher", icon=":material/rule:"),
+    ],
+}
 try:
     st.navigation(pages).run()
 except Exception as exc:  # st.stop / st.rerun are BaseException subclasses, so they still pass through
-    st.error(f"This page hit an unexpected error: {type(exc).__name__}: {exc}. "
-             "The other pages still work; please report the details below.")
+    st.error(f"Something went wrong on this page: {type(exc).__name__}: {exc}. "
+             "The other pages still work. The details below help us fix it.")
     with st.expander("Technical details"):
         st.exception(exc)
 
 with st.sidebar:
     st.markdown('<div class="brand"><div class="name">SkyPulse</div><div class="meta">BMDS2114 · {mode}<br>'
-                '{n:,} train · {t:,} hold-out</div></div>'.format(
+                '{n:,} to learn from · {t:,} to test</div></div>'.format(
                     mode="tuned models" if full else "prototype models", n=m["trained_on_rows"], t=m["test_rows"]),
                 unsafe_allow_html=True)
     if not full:

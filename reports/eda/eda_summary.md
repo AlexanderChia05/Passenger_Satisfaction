@@ -82,7 +82,7 @@ Charts and tables are in this folder.
 
 - Service ratings form correlated clusters (digital: wifi / online booking / online boarding; comfort: seat /
   entertainment / food / cleanliness). Moderate (< 0.8), so all are kept; ensembles, NCA and regularisation
-  handle the redundancy. Feature-selection experiments (Experiment lab) confirm: all features F1 0.951 vs top-12 by MI 0.915.
+  handle the redundancy. Feature-selection experiments (Results page) confirm: all features F1 0.951 vs top-12 by MI 0.915.
 - Strongest single correlates of satisfaction: Online boarding (+0.55), Inflight entertainment (+0.40), Seat comfort (+0.36), On-board service (+0.33).
 
 ## 11. Features vs target
@@ -110,13 +110,13 @@ Charts and tables are in this folder.
 | id / index columns carry no signal | Dropped (`DROP_COLS`) |
 | 0 duplicates, 0 train/test overlap | No de-duplication; official test split used as hold-out |
 | 57/43 class split | Stratified K-fold; report F1, ROC-AUC, MCC; Dummy baseline for reference |
-| Arrival delay NaN (310 rows), r = 0.965 with departure delay | Fill from departure delay. Experiment lab "Missing values": all strategies within 0.003 F1, so the simplest leak-free one is kept |
+| Arrival delay NaN (310 rows), r = 0.965 with departure delay | Fill from departure delay. Results page "Missing values": all strategies within 0.003 F1, so the simplest leak-free one is kept |
 | Rating 0 = not applicable, informative | Treat 0 as missing -> median of training fold; add `n_unrated` count feature |
 | Delays skew ~6.7, distance 1.11 | `log1p` on delays and distance |
 | Outliers are genuine | Kept; log1p reduces leverage; scaling only for KNN/SVM/MLP |
 | Departure/arrival delays nearly duplicate | Keep both + derived `delay_recovered` (dep - arr), tested in feature experiments |
 | Ratings correlated in clusters | Keep all; add `service_mean`; models with bagging / NCA / regularisation |
 | Class, travel type, loyalty strongly linked to target | Encoded as ordinal / binary flags; used by the rule baseline |
-| Gender near-zero signal | Kept (tested "drop demographics" in Experiment lab) and used in the fairness audit |
+| Gender near-zero signal | Kept (tested "drop demographics" on the Results page) and used in the fairness audit |
 | Stable train/test (PSI < 0.1) | Same PSI tool reused for drift checks on new data |
 | All fitting done per CV fold | `AirlineFeatures` lives inside each pipeline - no leakage |

@@ -3,7 +3,7 @@
 BMDS2114 Machine Learning assignment. A Streamlit system that predicts whether an airline passenger
 will be **satisfied** or **neutral / dissatisfied**, compares four members' algorithms (each with an
 ensemble technique) against two baselines, and turns predictions into practical decisions
-(service what-if, budget planning, decision policy). M4 XGBoost gives the single-passenger verdict
+(cost-aware decision policy, service-recovery steps in the passenger report). M4 XGBoost gives the single-passenger verdict
 and every page also shows the other members' predictions. XGBoost is not the top scorer (MLP ensemble F1
 0.9593 vs 0.9590; McNemar p = 0.70, 5x2cv t-test p = 0.28, not significant): it was chosen because it trains
 about 18x faster, gives exact per-passenger TreeSHAP explanations and has a monotone variant.
@@ -51,17 +51,15 @@ pip install -r requirements.txt
 
 ## App pages
 
-| Page | What it does |
+| Page (sidebar order) | What it does |
 |---|---|
-| Project overview | The problem, what the system adds beyond a standard classifier, the four algorithm families and a demo route |
-| Predict passenger | Enter a passenger (or a preset) and pick the cabin; XGBoost gives the verdict and the other members show whether they agree, with 3D seat map, uncertainty (conformal), out-of-distribution check, drivers and a PDF report |
-| Service simulator | What-if: change service ratings, see the satisfaction probability move; cheapest upgrade path |
-| Budget planner | Spend a fleet budget on service upgrades for the largest gain in satisfied passengers |
-| Decision policy | Pick a probability threshold for an intervention, see costs and errors |
-| Trust & fairness | Conformal coverage, fairness by passenger group, monotonic checks, early-warning accuracy by journey stage |
-| Explain the models | Feature importance / SHAP, segment heatmap, surrogate decision rules |
-| Model scoreboard | Hold-out metrics (Accuracy, Recall, Precision, F1, ROC-AUC, MCC), ROC/PR curves, error analysis (confusion matrix, errors by segment, error overlap between algorithms), McNemar model duel |
-| Experiment lab | All training evidence: baselines, missing-value and feature experiments, tuning before vs after, CV, statistical tests, learning curves, robustness |
+| Overview | The problem in plain words, how it is framed as ML (target, inputs, F1 as the main score, success criteria), the 8-step workflow linked to the page for each step, who built what, why XGBoost gives the verdict, and a glossary |
+| The data | What each column means, data problems (missing and hidden-missing values, outliers), which answers go with satisfaction, links between inputs (correlation, mutual information), train vs test drift (PSI), and the cleaning steps with the EDA finding behind each |
+| How the models were built | One sheet per model, then Part A (default settings), missing-value and feature-selection experiments, tuning before vs after, Part B final models, significance tests, learning curves and stress tests |
+| Compare the models | Test chosen models on a passenger group under stress, test-set leaderboard with ROC/PR curves, mistakes (error analysis), head-to-head McNemar test, pick the best (shortlist on score, speed, robustness and explainability), feedback log |
+| Why the model decides | What matters most (global SHAP and how each input moves the answer), drivers by passenger group, simple IF-THEN rules copied from XGBoost |
+| Try a passenger | Enter a passenger (or an example) and pick the cabin; XGBoost gives the verdict and the other models show whether they agree, with a 3D seat map, how sure it is, how unusual the passenger is, the reasons, and a PDF report |
+| Who gets a voucher | Set the voucher cost and the cost of losing an unhappy passenger; the threshold is chosen on training data and checked on the test set |
 
 ## Project layout
 

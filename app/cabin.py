@@ -1,65 +1,70 @@
-"""3D cabin view: an original wide-body seat map rendered as SVG, tilted with
-CSS perspective. Picking a class flies the camera to that cabin and lights
-up the passenger's seat in the verdict colour."""
+"""3D cabin view: an original cut-away wide-body aircraft drawn with three.js (WebGL).
+
+The view is a Streamlit custom component (frontend in app/cabin3d/index.html). Its iframe stays mounted
+across reruns, so changing the cabin class or the passenger does not reload the scene: the camera flies to
+the new cabin, seat colours cross-fade and the pin glides to the new seat. Drag to orbit, right-drag or
+Shift-drag to move, scroll or the +/- buttons to zoom. The seat layout is computed here in Python (so the
+seat chosen by `pick_seat` is always a real seat) and sent to the browser as JSON.
+"""
 import hashlib
+from pathlib import Path
 
-import streamlit as st
+import streamlit.components.v1 as components
 
+CABIN_WIDTH = 5.9           # usable floor width across the seats (scene units ~ metres)
+L = 47.6                    # length of the straight cabin section (nose at x=0, tail at x=L)
 
-W, H = 1400, 300
-TOP, BOT = 78, 222          # inner cabin wall (y)
-
-# x-ranges and seating pattern per cabin; pattern = seats per block, aisles between blocks
+# rows, seat letters, seats per block (aisles between blocks), seat size, pitch, where the cabin starts,
+# and the camera distance used when the cabin is selected
 CABINS = {
-    "Business": {"x": (180, 520), "rows": list(range(11, 20)), "blocks": [1, 2, 1], "letters": "ADGK",
-                 "seat": (26, 22), "zoom": 1.95, "color": "#c9a46a"},
-    "Eco Plus": {"x": (585, 712), "rows": list(range(30, 34)), "blocks": [2, 4, 2], "letters": "ACDEFGHK",
-                 "seat": (20, 13), "zoom": 2.7, "color": "#7fb3d5"},
-    "Eco": {"x": (750, 1290), "rows": list(range(40, 49)) + list(range(53, 70)), "blocks": [3, 3, 3],
-            "letters": "ABCDEGHJK", "seat": (14, 11.5), "zoom": 1.6, "color": "#5d8a7a"},
+    "Business": {"rows": list(range(11, 20)), "letters": "ADGK", "blocks": [1, 2, 1],
+                 "w": 0.95, "d": 0.95, "pitch": 1.45, "x0": 1.8, "color": "#c9a46a", "zoom": 21},
+    "Eco Plus": {"rows": list(range(30, 34)), "letters": "ACDEFGHK", "blocks": [2, 4, 2],
+                 "w": 0.62, "d": 0.62, "pitch": 1.05, "x0": 16.8, "color": "#7fb3d5", "zoom": 16},
+    "Eco": {"rows": list(range(40, 49)) + list(range(53, 70)), "letters": "ABCDEGHJK", "blocks": [3, 3, 3],
+            "w": 0.54, "d": 0.55, "pitch": 0.86, "x0": 22.6, "color": "#5d8a7a", "zoom": 31,
+            "gap_after": 48, "gap": 1.4},   # mid-cabin galley in economy
 }
 LABELS = {"Business": "Business", "Eco Plus": "Premium Economy", "Eco": "Economy"}
 
-
-def _seat_y(blocks, seat_h):
-    """Y centres for every seat across the cabin, with aisles between blocks."""
-    n_seats, n_aisles = sum(blocks), len(blocks) - 1
-    usable = BOT - TOP - 10
-    aisle = (usable - n_seats * (seat_h + 2)) / max(n_aisles, 1)
-    ys, y = [], TOP + 5
-    for b, count in enumerate(blocks):
-        for _ in range(count):
-            ys.append(y + seat_h / 2)
-            y += seat_h + 2
-        if b < n_aisles:
-            y += aisle
-    return ys
+_component = components.declare_component("cabin3d", path=str(Path(__file__).parent / "cabin3d"))
 
 
-def _seat_svg(cls, cfg, chosen):
-    """SVG of every seat in one cabin; the passenger's chosen seat is highlighted."""
-    x0, x1 = cfg["x"]
-    rows = cfg["rows"]
-    sw, sh = cfg["seat"]
-    ys = _seat_y(cfg["blocks"], sh)
-    gap_after = rows.index(48) if cls == "Eco" else None  # mid-cabin galley in economy
-    pitch = (x1 - x0 - (30 if gap_after is not None else 0)) / len(rows)
-    out = []
-    for r_i, row in enumerate(rows):
-        x = x0 + r_i * pitch + (30 if gap_after is not None and r_i > gap_after else 0)
-        for s_i, y in enumerate(ys):
-            seat_id = f"{row}{cfg['letters'][s_i]}"
-            is_me = seat_id == chosen
-            rot = ""
-            if cls == "Business":  # herringbone suites angled toward the aisle
-                rot = f' transform="rotate({-28 if s_i in (0, 2) else 28} {x + sw / 2} {y})"'
-            out.append(f'<rect class="seat{" me" if is_me else ""}" x="{x:.1f}" y="{y - sh / 2:.1f}" width="{sw - 3:.1f}" '
-                       f'height="{sh:.1f}" rx="3"{rot} fill="{cfg["color"]}"/>')
-            if is_me:
-                out.append(f'<circle class="ping" cx="{x + sw / 2 - 1.5:.1f}" cy="{y:.1f}" r="{max(sw, sh):.1f}"/>')
-        if cls != "Eco" or r_i % 3 == 0:
-            out.append(f'<text class="rowno" x="{x + sw / 2 - 1:.1f}" y="{TOP - 6}">{row}</text>')
-    return "".join(out)
+def _layout() -> dict:
+    """Seat positions for every cabin plus cabin extents, aisles and galley blocks, in scene units."""
+    seats, cabins, services = [], {}, []
+    for cls, cfg in CABINS.items():
+        w, n = cfg["w"], sum(cfg["blocks"])
+        aisle = (CABIN_WIDTH - n * w) / (len(cfg["blocks"]) - 1)
+        zs, aisles, z = [], [], -CABIN_WIDTH / 2
+        for b, count in enumerate(cfg["blocks"]):
+            for _ in range(count):
+                zs.append(z + w / 2)
+                z += w
+            if b < len(cfg["blocks"]) - 1:
+                aisles.append(round(z + aisle / 2, 3))
+            z += aisle
+        x = cfg["x0"]
+        for row in cfg["rows"]:
+            for i, (letter, z) in enumerate(zip(cfg["letters"], zs)):
+                # business suites are angled toward their aisle (herringbone)
+                yaw = (0.45 if i % 2 == 0 else -0.45) if cls == "Business" else 0.0
+                seats.append({"id": f"{row}{letter}", "cls": cls, "x": round(x + cfg["pitch"] / 2, 3),
+                              "z": round(z, 3), "w": w, "d": cfg["d"], "yaw": yaw})
+            x += cfg["pitch"]
+            if row == cfg.get("gap_after"):
+                services.append([round(x + 0.1, 2), round(x + cfg["gap"] - 0.1, 2)])
+                x += cfg["gap"]
+        cabins[cls] = {"x0": cfg["x0"], "x1": round(x, 2), "color": cfg["color"], "zoom": cfg["zoom"], "aisles": aisles}
+    order = list(CABINS)
+    services.insert(0, [0.3, cabins[order[0]]["x0"] - 0.3])   # first block = cockpit-side galley
+    for a, b in zip(order, order[1:]):
+        services.append([cabins[a]["x1"] + 0.3, cabins[b]["x0"] - 0.3])
+    services.append([cabins[order[-1]]["x1"] + 0.2, L - 0.2])
+    return {"seats": seats, "cabins": cabins, "services": services, "L": L}
+
+
+LAYOUT = _layout()
 
 
 def pick_seat(cls: str, passenger_key: str) -> str:
@@ -69,121 +74,8 @@ def pick_seat(cls: str, passenger_key: str) -> str:
     return f"{cfg['rows'][h % len(cfg['rows'])]}{cfg['letters'][(h // 7) % len(cfg['letters'])]}"
 
 
-def _plane_svg(selected, seat):
-    """SVG floor plan of the aircraft with every cabin's seats."""
-    zones, seats = [], []
-    for cls, cfg in CABINS.items():
-        x0, x1 = cfg["x"]
-        dim = "" if cls == selected else " dim"
-        zones.append(f'<rect class="zone{dim}" x="{x0 - 14}" y="{TOP}" width="{x1 - x0 + 22}" height="{BOT - TOP}" rx="6" '
-                     f'style="--c:{cfg["color"]}"/>')
-        seats.append(f'<g class="cabin{dim}">{_seat_svg(cls, cfg, seat if cls == selected else None)}</g>')
-    mid = (TOP + BOT) / 2
-    return f"""
-<svg viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a3a57"/><stop offset=".5" stop-color="#1a2741"/><stop offset="1" stop-color="#2a3a57"/>
-    </linearGradient>
-    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#1f2d47"/><stop offset="1" stop-color="#162238"/>
-    </linearGradient>
-  </defs>
-  <!-- wings -->
-  <path d="M640 {TOP - 4} L760 {TOP - 4} L930 -60 L880 -60 Z" fill="url(#wing)" stroke="#2c3e5e"/>
-  <path d="M640 {BOT + 4} L760 {BOT + 4} L930 {H + 60} L880 {H + 60} Z" fill="url(#wing)" stroke="#2c3e5e"/>
-  <!-- tailplanes -->
-  <path d="M1250 {TOP + 10} L1320 {TOP + 10} L1385 {TOP - 70} L1355 {TOP - 70} Z" fill="url(#wing)" stroke="#2c3e5e"/>
-  <path d="M1250 {BOT - 10} L1320 {BOT - 10} L1385 {BOT + 70} L1355 {BOT + 70} Z" fill="url(#wing)" stroke="#2c3e5e"/>
-  <!-- fuselage -->
-  <path d="M60 {mid} C 70 {TOP - 2}, 120 {TOP - 14}, 190 {TOP - 14} L1250 {TOP - 14} C 1330 {TOP - 14}, 1390 {mid - 18}, 1395 {mid}
-           C 1390 {mid + 18}, 1330 {BOT + 14}, 1250 {BOT + 14} L190 {BOT + 14} C 120 {BOT + 14}, 70 {BOT + 2}, 60 {mid} Z"
-        fill="url(#hull)" stroke="#3a5075" stroke-width="2"/>
-  <path d="M86 {mid - 14} q 14 -14 30 -16 v 32 q -16 -2 -30 -16 Z" fill="#0e1218" opacity=".85"/>
-  <rect x="150" y="{TOP}" width="1150" height="{BOT - TOP}" rx="10" fill="#0f1a2c"/>
-  {''.join(zones)}
-  <!-- galleys / lavatories -->
-  <rect x="534" y="{TOP + 8}" width="34" height="34" rx="4" class="svc"/><rect x="534" y="{BOT - 42}" width="34" height="34" rx="4" class="svc"/>
-  <rect x="722" y="{mid - 18}" width="20" height="36" rx="4" class="svc"/>
-  <rect x="1004" y="{mid - 22}" width="26" height="44" rx="4" class="svc"/>
-  <rect x="158" y="{mid - 20}" width="16" height="40" rx="4" class="svc"/>
-  {''.join(seats)}
-</svg>"""
-
-
-def render(selected: str, previous: str, seat: str, verdict_good: bool, p: float, cabin_rates: dict):
-    """3D cabin view that zooms to the chosen class and colours the passenger's seat by verdict."""
-    def cam(cls, focus=True):
-        """CSS camera transform: focused on one cabin or showing the whole plane."""
-        cx = sum(CABINS[cls]["x"]) / 2 / W * 100
-        return (f"rotateX(42deg) scale({CABINS[cls]['zoom']}) translateX({50 - cx:.2f}%)" if focus
-                else "rotateX(55deg) scale(1) translateX(0%)")
-
-    start = cam(previous) if previous in CABINS and previous != selected else cam(selected, focus=False)
-    end = cam(selected)
-    color = "#4cc38a" if verdict_good else "#e8675d"
-    rate = cabin_rates.get(selected)
-    chips = "".join(
-        f'<div class="chip{" on" if c == selected else ""}"><b style="color:{CABINS[c]["color"]}">●</b> {LABELS[c]}'
-        f'<span>{"{p:.0f}% satisfied".format(p=cabin_rates.get(c, 0) * 100)}</span></div>' for c in CABINS)
-    html = f"""
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Instrument+Sans:wght@400;500&display=swap" rel="stylesheet">
-<style>
-  html,body {{ margin:0; background:transparent; overflow:hidden; font-family:'Instrument Sans',sans-serif; color:#e4e8ee; }}
-  .wrap {{ position:relative; height:400px; border-radius:12px; overflow:hidden;
-           background:linear-gradient(#161b23, #10141a); border:1px solid rgba(214,222,235,.09); }}
-  .stage {{ position:absolute; inset:0; perspective:1300px; perspective-origin:50% 30%; }}
-  .plane {{ position:absolute; left:2%; right:2%; top:28%; transform-style:preserve-3d;
-            transform:{start}; transition:transform 1.5s cubic-bezier(.65,.02,.2,1);
-            filter: drop-shadow(0 40px 30px rgba(0,0,0,.55)); }}
-  .plane svg {{ width:100%; height:auto; display:block; overflow:visible; }}
-  .zone {{ fill:var(--c); opacity:.10; transition:opacity .8s; }}
-  .zone.dim {{ opacity:.03; }}
-  .cabin.dim {{ opacity:.28; }}
-  .seat {{ stroke:#0e1218; stroke-width:1; }}
-  .seat.me {{ fill:{color}; stroke:#fff; stroke-width:1.2; }}
-  .ping {{ fill:none; stroke:{color}; stroke-width:1.5; opacity:.7; }}
-  .svc {{ fill:#1f252f; stroke:#2e3541; }}
-  .rowno {{ fill:#6f7987; font:500 8px 'JetBrains Mono',monospace; text-anchor:middle; }}
-  .hud {{ position:absolute; left:18px; top:14px; z-index:2; max-width:calc(100% - 200px); }}
-  @media (max-width: 560px) {{
-    .hud {{ max-width:calc(100% - 130px); }} .hud .s {{ display:none; }} .hud .t {{ font-size:1.5rem; }}
-    .tag .seatno {{ font-size:1.5rem; }} .chip {{ font-size:.66rem; padding:4px 8px; }}
-  }}
-  .hud .k {{ font:400 .78rem 'Instrument Sans',sans-serif; color:#a7b0bd; }}
-  .hud .t {{ font:500 1.6rem 'Instrument Sans',sans-serif; line-height:1.2; margin-top:2px; }}
-  .hud .s {{ font:400 .8rem 'JetBrains Mono',monospace; color:#8b95a3; margin-top:4px; }}
-  .tag {{ position:absolute; right:18px; top:14px; z-index:2; text-align:right; }}
-  .tag .seatno {{ font:500 1.8rem 'JetBrains Mono',monospace; color:{color}; line-height:1.1; }}
-  .tag .lbl {{ font:400 .78rem 'Instrument Sans',sans-serif; color:#a7b0bd; }}
-  .chips {{ position:absolute; left:14px; right:14px; bottom:12px; display:flex; gap:8px; flex-wrap:wrap; z-index:2; }}
-  .chip {{ font:400 .74rem 'JetBrains Mono',monospace; padding:4px 10px; border-radius:6px; background:rgba(21,26,34,.9);
-           border:1px solid #2a313c; color:#8b95a3; }}
-  .chip.on {{ color:#e4e8ee; border-color:#f0b43c; }}
-  .chip span {{ margin-left:8px; color:#e4e8ee; }}
-</style>
-<div class="wrap" id="wrap">
-  <div class="hud"><div class="k">{"Cabin view"}</div><div class="t">{LABELS[selected]}</div>
-    <div class="s">{"Hold-out passengers in this cabin: {p:.1f}% predicted satisfied".format(p=rate * 100 if rate is not None else 0)}</div></div>
-  <div class="tag"><div class="lbl">{"Passenger seat"}</div><div class="seatno">{seat}</div>
-    <div class="lbl" style="color:{color}">{"P(satisfied)"} {p:.2f}</div></div>
-  <div class="stage"><div class="plane" id="plane">{_plane_svg(selected, seat)}</div></div>
-  <div class="chips">{chips}</div>
-</div>
-<script>
-  const plane = document.getElementById('plane'), wrap = document.getElementById('wrap');
-  const end = "{end}";
-  requestAnimationFrame(() => setTimeout(() => {{ plane.style.transform = end; }}, 80));
-  // subtle parallax: tilt toward the cursor once the fly-in is done
-  setTimeout(() => {{
-    plane.style.transition = 'transform .35s ease-out';
-    wrap.addEventListener('mousemove', e => {{
-      const r = wrap.getBoundingClientRect();
-      const dx = (e.clientX - r.left) / r.width - .5, dy = (e.clientY - r.top) / r.height - .5;
-      plane.style.transform = end + ` rotateY(${{dx * 6}}deg) rotateX(${{-dy * 6}}deg)`;
-    }});
-    wrap.addEventListener('mouseleave', () => {{ plane.style.transform = end; }});
-  }}, 1600);
-</script>"""
-    # HTML is generated entirely by this module (no user strings), so iframe embedding is safe.
-    st.iframe(html, height=404)
+def render(selected: str, seat: str, verdict_good: bool, p: float, cabin_rates: dict):
+    """3D cabin view that flies to the chosen class and colours the passenger's seat by verdict."""
+    _component(layout=LAYOUT, sel=selected, seat=seat, verdictColor="#4cc38a" if verdict_good else "#e8675d",
+               p=round(float(p), 4), labels=LABELS, rates={c: cabin_rates.get(c) for c in CABINS},
+               key="cabin3d", default=None)

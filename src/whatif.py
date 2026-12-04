@@ -1,5 +1,4 @@
-"""What-if search: cost-aware counterfactuals for one passenger and a
-greedy service-investment planner for a group of passengers."""
+"""What-if search: cost-aware counterfactuals for one passenger (the recovery steps in the PDF report)."""
 import numpy as np
 import pandas as pd
 
@@ -46,45 +45,3 @@ def counterfactual(predict_fn, X: pd.DataFrame, costs: dict, locked=(), target=0
         cur = trial.iloc[[best]].reset_index(drop=True)
         p_now += float(gain[best])
     return steps, p_now
-
-
-def plan_budget(predict_fn, X: pd.DataFrame, costs: dict, budget: float, locked=(), max_steps=12):
-    """Greedy fleet plan: each step raises one service by +1 star for every
-    passenger in X below 5 stars, choosing the upgrade that converts the most
-    passengers to 'satisfied' per RM, until the budget runs out.
-
-    Returns (steps DataFrame, final probabilities).
-    """
-    if X.empty:
-        raise ValueError("no passengers to plan for")
-    if budget < 0 or any(v < 0 for v in costs.values()):
-        raise ValueError("budget and upgrade costs must not be negative")
-    cur = X.copy().reset_index(drop=True)
-    p = predict_fn(cur)
-    spent, rows = 0.0, []
-    for _ in range(max_steps):
-        best = None
-        for s in C.RATING_COLS:
-            if s in locked:
-                continue
-            mask = cur[s].between(0, 4).to_numpy()
-            n = int(mask.sum())
-            cost = n * costs.get(s, 0)
-            if n == 0 or spent + cost > budget:
-                continue
-            up = cur.copy()
-            up.loc[mask, s] = up.loc[mask, s].clip(lower=0) + 1
-            p_new = predict_fn(up)
-            converted = int(((p_new >= 0.5) & (p < 0.5)).sum() - ((p_new < 0.5) & (p >= 0.5)).sum())
-            value = converted / max(cost, 0.01)
-            if converted > 0 and (best is None or value > best[0]):
-                best = (value, s, up, p_new, cost, converted, n)
-        if best is None:
-            break
-        _, s, cur, p_new, cost, converted, n = best
-        spent += cost
-        rows.append({"step": len(rows) + 1, "service": s, "passengers upgraded": n, "cost (RM)": cost,
-                     "newly satisfied": converted, "RM per convert": cost / converted,
-                     "satisfied rate": float((p_new >= 0.5).mean()), "cumulative spend (RM)": spent})
-        p = p_new
-    return pd.DataFrame(rows), p

@@ -233,7 +233,6 @@ def build():
     heading("1.5 Proposed Solution and Project Title", 2)
     write_about(["Your project title and a one-paragraph summary of the solution.",
                  "What makes it different from existing work (link to Chapter 2's gap)."])
-    evidence(["App: Project overview page lists what the system adds beyond a standard classifier."])
     page_break()
 
     # 2 -------------------------------------------------------------
@@ -322,7 +321,7 @@ def build():
         write_about([f"Why {ens} suits this algorithm (bias or variance? what problem does it fix?).",
                      "Interpret the Part A numbers: did the ensemble help with default settings, and why?"])
         evidence([f"5-fold CV F1: base {n['base_cv']} -> default ensemble {n['ens_default_cv']}.",
-                  "App: Experiment lab -> Part A."])
+                  "App: Results -> Part A."])
         heading(f"5.{i}.3 Part B: Hyperparameter Tuning", 3)
         write_about(["Search space and why each range was chosen; why Optuna TPE instead of grid search.",
                      "Read the convergence curve: when did it plateau, and is 60 trials enough?"])
@@ -332,17 +331,17 @@ def build():
                   f"(std {n['ens_tuned_std']}).",
                   "Tuned values: artifacts/full/experiments/tuned_params_table.csv"])
         figure("Before vs after tuning, and tuning curve",
-               "screenshot App -> Experiment lab -> Tuning (Focus = your member)")
+               "screenshot App -> Results -> Tuning (Focus = your member)")
         heading(f"5.{i}.4 Advanced Technique", 3)
         write_about([f"What {adv} does, why you tried it, and whether it helped (with numbers)."])
-        evidence(["artifacts/full/experiments/cv_final.csv (rows for your member); App -> Experiment lab -> Part B final."])
+        evidence(["artifacts/full/experiments/cv_final.csv (rows for your member); App -> Results -> Part B final."])
         heading(f"5.{i}.5 Results on the Hold-out Set", 3)
         write_about(["Interpret all six metrics, the confusion matrix and where your model makes errors.",
                      "Compare with the baselines and the other members."])
         evidence([f"Hold-out F1: base {n['base_hold']} -> tuned ensemble {n['ens_hold']}; "
                   f"ROC-AUC {n['auc_hold']}; MCC {n['mcc_hold']}.",
-                  "App: Model scoreboard -> Overview and -> Error analysis (select your model)."])
-        figure("Confusion matrix and errors by segment", "screenshot App -> Model scoreboard -> Error analysis")
+                  "App: Compare models -> Leaderboard and -> Error analysis (select your model)."])
+        figure("Confusion matrix and errors by segment", "screenshot App -> Compare models -> Error analysis")
         heading(f"5.{i}.6 Implementation Walkthrough", 3)
         write_about(["Explain your key functions in your own words (what, why, how errors are handled).",
                      "Show short code excerpts only where they support the explanation."])
@@ -360,9 +359,9 @@ def build():
     evidence([f"Hold-out F1: KNN {f(metrics['knn']['F1'])}, SVM {f(metrics['svm']['F1'])}, MLP {f(metrics['mlp']['F1'])}, "
               f"XGBoost {f(metrics['xgb']['F1'])}, team soft vote {f(metrics['team']['F1'])}.",
               "Statistics: artifacts/full/experiments/stat_mcnemar.csv, stat_5x2cv.csv, stat_bootstrap.csv.",
-              "Team weights: artifacts/full/experiments/team.json; error overlap in Scoreboard -> Error analysis."])
+              "Team weights: artifacts/full/experiments/team.json; error overlap in Compare models -> Error analysis."])
     figure("Learning curves of the four member ensembles", "reports/training/learning_curves.png")
-    figure("Bootstrap 95% confidence intervals", "screenshot App -> Experiment lab -> Statistics")
+    figure("Bootstrap 95% confidence intervals", "screenshot App -> Results -> Statistics")
     page_break()
 
     # 7 -------------------------------------------------------------
@@ -370,8 +369,8 @@ def build():
     meta("Team (lead: ___)", "4-5 pages", "Part A 3 Degree of completion; Part B 2 System implementation; Output")
     write_about(["One short section per page: purpose, inputs, outputs, how a user acts on it.",
                  "Differences from the original proposal and the reason for each change."])
-    for page in ["Project overview", "Predict passenger", "Service simulator", "Budget planner", "Decision policy",
-                 "Trust & fairness", "Explain the models", "Model scoreboard", "Experiment lab"]:
+    for page in ["Predict passenger", "Decision policy", "Data & preparation", "Results",
+                 "Compare models", "Explain the models", "Trust & fairness"]:
         figure(f"{page} page", f"screenshot App -> {page}")
     page_break()
 
@@ -380,7 +379,7 @@ def build():
     meta("Team (lead: ___)", "2-3 pages", "Part A 2 robustness, Part A 4 errors, Part B 3 reliability")
     write_about(["Conformal coverage: does the guarantee hold?", "Fairness gaps by group and what you would do about them.",
                  "Robustness to noise and hidden ratings.", "Error analysis: which passengers are hard and why."])
-    evidence(["App: Trust & fairness (all tabs); Experiment lab -> Robustness; Scoreboard -> Error analysis."])
+    evidence(["App: Trust & fairness (all tabs); Results -> Robustness; Compare models -> Error analysis."])
     page_break()
 
     # 9-10 ----------------------------------------------------------

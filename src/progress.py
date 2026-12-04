@@ -3,7 +3,7 @@
 The main process writes  <out>/progress/overall.json  (steps, tasks, ETA) and
 appends to <out>/progress/train.log. Worker processes write one small file per
 running task in <out>/progress/tasks/ (e.g. tuning trials done). The Streamlit
-Experiment lab and `python train_status.py` read these files live.
+Results page and `python train_status.py` read these files live.
 """
 import json
 import os
