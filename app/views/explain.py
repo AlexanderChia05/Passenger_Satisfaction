@@ -7,7 +7,7 @@ import ui
 from ui import C
 from src.features import FEATURE_LABELS
 
-ui.header("Why the model decides",
+ui.header("Why It Decides",
           "Which answers matter most to XGBoost, how that changes by passenger group, and its logic as simple "
           "IF-THEN rules.")
 

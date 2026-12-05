@@ -86,7 +86,7 @@ def render():
     order = ["Satisfied", "Dissatisfied"]
     base = alt.Chart(cm).encode(x=alt.X("Predicted:N", sort=order, title=None, axis=alt.Axis(orient="top", labelAngle=0)),
                                 y=alt.Y("Actual:N", sort=order, title=None, axis=alt.Axis(labelPadding=8)))
-    # Same visual language as the Who gets a voucher page: colour = what the cell means, label inside the cell.
+    # Colour = what the cell means, label inside the cell.
     cells = base.mark_rect(cornerRadius=8, stroke=ui.BG, strokeWidth=4).encode(
         color=alt.Color("kind:N", legend=None,
                         scale=alt.Scale(domain=["Correct", "False alarm", "Missed unhappy"],
@@ -107,8 +107,7 @@ def render():
         f"the share the model finds.\n"
         f"- **Specificity** {((pred == 0) & (y == 0)).sum() / max((y == 0).sum(), 1):.3f}: of truly dissatisfied "
         f"passengers, the share caught in time to offer a fix.\n\n"
-        "A missed unhappy passenger costs the airline more: they may leave and nobody tried to win them back. "
-        "The **Who gets a voucher** page moves the cut-off to trade one mistake for the other.")
+        "A missed unhappy passenger costs the airline more: they may leave and nobody tried to win them back.")
 
     # ---- 2) where the errors are ----
     st.markdown("#### Which passenger groups does the model get wrong most?")
@@ -192,7 +191,7 @@ def render():
                         legend=ui.bottom_legend())).properties(height=220)), width="stretch")
     high = float((conf[wrong] > 0.8).mean())
     st.caption(f"Most mistakes happen when the model is unsure: only {high:.0%} of this model's errors come with "
-               "confidence above 0.8. Try a passenger flags these unsure passengers for a person to check. "
+               "confidence above 0.8. Showcase flags these unsure passengers for a person to check. "
                "The y-axis uses a log scale so small counts stay visible.")
     st.dataframe(err_df.sort_values("confidence", ascending=False).head(200), hide_index=True, width="stretch",
                  height=320, column_config={

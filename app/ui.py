@@ -54,7 +54,6 @@ html, body, .stMarkdown, p, label, input, textarea, button, [data-baseweb="selec
 [data-testid="stIconMaterial"] { font-family:'Material Symbols Rounded' !important; }
 h1, h2, h3, h4 { font-family:'Instrument Sans',sans-serif !important; font-weight:500 !important; letter-spacing:0; text-transform:none; }
 .stApp { background:var(--bg); }
-[data-testid="stSidebar"] { background:#11161d; border-right:1px solid var(--line); }
 .mono { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }
 
 /* Page header */
@@ -62,9 +61,6 @@ h1, h2, h3, h4 { font-family:'Instrument Sans',sans-serif !important; font-weigh
          border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:24px; }
 .board h1 { margin:0; padding:0; font-size:1.9rem; line-height:1.15; color:var(--text); }
 .board .sub { color:var(--text-2); font-size:.92rem; line-height:1.5; max-width:52ch; }
-.brand { padding:4px 0 0; }
-.brand .name { font-size:1.05rem; font-weight:500; color:var(--text); }
-.brand .meta { font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--muted); margin-top:4px; line-height:1.5; }
 
 /* Split-flap verdict: the one signature detail, used only for the verdict */
 .flaps { display:grid; grid-template-columns:repeat(12, minmax(0, 2.1rem)); gap:4px; margin:4px 0 12px; }
@@ -343,7 +339,7 @@ def cabin_rates() -> dict:
 
 # ---------- passenger state ----------
 # Example passengers are real hold-out passengers (row = index in data/raw/test.csv order), chosen to cover
-# both outcomes: three reported satisfied, two neutral or dissatisfied, and one where the members split.
+# both outcomes: three reported satisfied, one neutral or dissatisfied, and one where the members split.
 # `story` says who they are in plain words; `actual` is what they really answered in the survey.
 PRESETS = {
     "Business trip, comfy flight": {  # hold-out row 19901
@@ -361,11 +357,6 @@ PRESETS = {
         "actual": "Satisfied", "row": 8917, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 54, "Type of Travel": "Business travel",
         "Class": "Business", "Flight Distance": 641, "Departure Delay in Minutes": 141, "Arrival Delay in Minutes": 190,
         "ratings": [5, 5, 5, 5, 5, 5, 5, 3, 5, 4, 5, 5, 4, 5]},
-    "Late holiday hop, so-so service": {  # hold-out row 9085
-        "story": "55, regular customer, short holiday flight in economy, about 1 hour late. Services rated 3-4 stars, check-in 1 star.",
-        "actual": "Not satisfied", "row": 9085, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 55, "Type of Travel": "Personal Travel",
-        "Class": "Eco", "Flight Distance": 280, "Departure Delay in Minutes": 52, "Arrival Delay in Minutes": 63,
-        "ratings": [3, 4, 3, 4, 3, 3, 3, 3, 3, 4, 3, 1, 3, 3]},
     "Business class, average service": {  # hold-out row 18892
         "story": "55, regular customer, business class on a long trip, on time. Every service rated only 2-4 stars.",
         "actual": "Not satisfied", "row": 18892, "Gender": "Male", "Customer Type": "Loyal Customer", "Age": 55, "Type of Travel": "Business travel",
@@ -602,7 +593,7 @@ def themed(chart: alt.Chart) -> alt.Chart:
     autosize "fit" squeezes axis titles, chart titles and legends into that height, which squashed
     bars and hid labels. fit-x keeps the width responsive and lets the height grow for decorations."""
     enc = getattr(chart, "encoding", alt.Undefined)
-    faceted = enc is not alt.Undefined and any(getattr(enc, ch, alt.Undefined) is not alt.Undefined
+    faceted = isinstance(chart, alt.FacetChart) or enc is not alt.Undefined and any(getattr(enc, ch, alt.Undefined) is not alt.Undefined
                                                for ch in ("row", "column", "facet"))
     if not faceted:
         chart = chart.properties(autosize=alt.AutoSizeParams(type="fit-x", contains="padding"))

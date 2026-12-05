@@ -1,4 +1,4 @@
-"""How the models were built: headline figures, one card per model and every Part A / Part B result from train_full.py."""
+"""Model Building: headline figures, one card per model and every Part A / Part B result from train_full.py."""
 import json
 import re
 from itertools import combinations
@@ -11,7 +11,7 @@ import ui
 from src.evaluation import mcnemar, metrics_from_proba
 from src.members import BY_KEY
 
-ui.header("How the models were built",
+ui.header("Model Building",
           "Which model predicts passenger satisfaction best, and what did each building step add?")
 
 OWNERS = ["Member 1", "Member 2", "Member 3", "Member 4"]
@@ -113,38 +113,6 @@ def metric_dots(df, metric="F1", height_per=26, color="owner"):
                                              padding={"left": 64, "right": 8, "top": 8, "bottom": 8}))
 
 
-@st.fragment(run_every=5)
-def training_monitor():
-    """Live view of train_full.py progress (refreshes every 5 s while the page is open)."""
-    import time
-    from src.progress import fmt_secs, read_status
-    overall, running = read_status(ui.C.ARTIFACTS_FULL)
-    if overall is None:
-        return
-    now = time.time()
-    status = overall["status"]
-    with st.container(border=True):
-        st.markdown("#### Training progress")
-        k = st.columns(3)
-        k[0].markdown(ui.kpi("Status", status.capitalize(), ui.ACCENT if status == "running" else
-                             (ui.GOOD if status == "done" else ui.BAD)), unsafe_allow_html=True)
-        k[1].markdown(ui.kpi("Time so far", fmt_secs((overall["finished"] or now) - overall["started"])), unsafe_allow_html=True)
-        k[2].markdown(ui.kpi("Time left (estimate)", fmt_secs(overall.get("eta_s")) if status == "running" else "-"),
-                      unsafe_allow_html=True)
-        steps_box = st.expander("Training steps") if status == "done" else st.container()
-        for name, s in overall["steps"].items():
-            frac = s["tasks_done"] / s["tasks_total"] if s["tasks_total"] else (1.0 if s["status"] == "done" else 0.0)
-            took = fmt_secs((s["end"] or now) - s["start"]) if s["start"] else "-"
-            steps_box.progress(min(frac, 1.0), text=f"{name} · {s['status']} · {s['tasks_done']}/{s['tasks_total']} · "
-                                             f"{took} ({'estimate'} {fmt_secs(s['estimate_s'])})")
-        for task in running:
-            if task.get("kind") == "tuning":
-                best = f"{task['best']:.4f}" if task.get("best") is not None else "-"
-                st.caption("Tuning {m}: trial {d}/{n} · best F1 {b} · stopped early {p} · time left {e}".format(m=task["member"], d=task["done"], n=task["total"], b=best, p=task.get("pruned", 0), e=task.get("eta", "-")))
-
-
-training_monitor()
-
 if not ui.EXP_DIR.exists():
     ui.note("No results yet. The app is using quick <b>prototype</b> models. To build the real ones, run:"
               "<br><code>python train_full.py</code> (all steps, several hours) or one step at a time, e.g. "
@@ -183,8 +151,10 @@ def headline():
 
 headline()
 
-view = st.segmented_control("Focus", ["All"] + OWNERS, default="All", key="lab_focus")
-st.caption("Focus shows one member's results. It does not change Missing values, Feature selection or "
+OWNER_KEY = {o: k for k, o in KEY_OWNER.items()}
+view = st.segmented_control("Focus", ["All"] + OWNERS, default="All", key="lab_focus",
+                            format_func=lambda o: o if o == "All" else ui.mname(OWNER_KEY[o]))
+st.caption("Focus shows one model's results. It does not change Feature selection or "
            "Part B · blending, which are shared experiments.")
 
 
@@ -363,7 +333,7 @@ def tuning_tab(trials: pd.DataFrame, params: pd.DataFrame | None):
         gains = ", ".join(f"{TUNE_NAMES[k].split(' · ')[1]} {pts(g)} (std ±{s * 100:.2f})" for k, (g, s) in verdicts.items())
         st.caption(f"F1 change, with the fold-to-fold std in brackets: {gains}. Caveat: the {CFG['tune_rows']:,} "
                    "tuning rows are also part of the training data scored here, so the 'After' scores may be "
-                   "slightly optimistic. The test set on Compare the models is the fair check.")
+                   "slightly optimistic. The test set on Model Comparison is the fair check.")
         with st.expander("Before / after values for every metric"):
             ui.table(tbl, fmt={"Before": "{:.4f}", "After": "{:.4f}", "Change (pts)": "{:+.2f}"},
                      signed=["Change (pts)"])
@@ -418,15 +388,44 @@ def tuning_tab(trials: pd.DataFrame, params: pd.DataFrame | None):
                      .rename(columns={"member": "Algorithm", "param": "Setting", "value": "Tuned value"}))
 
 
+STEP_LABELS = {"Part A - base": "1 · Default", "Part A - ensemble": "2 · Ensemble",
+               "Part B - tuned": "3 · Tuned ensemble", "Part B - advanced": "4 · Other technique"}
+ALGORITHMS = {"Member 1": "KNN", "Member 2": "SVM", "Member 3": "MLP", "Member 4": "Decision tree → XGBoost"}
+
+
+def progression_chart(df):
+    """Part B dots grouped by algorithm, steps in build order (default → ensemble → tuned → other)."""
+    d = df[df["owner"].isin(ALGORITHMS)].copy()
+    d["step"] = d["stage"].map(STEP_LABELS)
+    d["algorithm"] = d["owner"].map(ALGORITHMS)
+    d["lo"], d["hi"] = d["F1"] - d["F1_std"], d["F1"] + d["F1_std"]
+    order = d.sort_values(["step", "F1"], ascending=[True, False])["model"].tolist()
+    steps = list(STEP_LABELS.values())
+    col = alt.Color("step:N", scale=alt.Scale(domain=steps, range=["#8b95a3", "#5ab0ff", ui.ACCENT, "#c792ea"]),
+                    legend=ui.bottom_legend(columns=2))
+    base = alt.Chart().encode(y=alt.Y("model:N", sort=order, title=None,
+                                      axis=alt.Axis(labelExpr="split(datum.label, '. ')[1]")))
+    rule = base.mark_rule(strokeWidth=2).encode(
+        x=alt.X("lo:Q", scale=alt.Scale(zero=False), title=f"F1, average of {K} folds ± 1 std"), x2="hi:Q", color=col)
+    dot = base.mark_point(filled=True, size=70, opacity=1).encode(
+        x="F1:Q", color=col, tooltip=["model", "step", alt.Tooltip("F1:Q", format=".4f"),
+                                      alt.Tooltip("F1_std:Q", format=".4f")])
+    return ui.themed(alt.layer(rule, dot, data=d).properties(width=460).facet(
+        row=alt.Row("algorithm:N", sort=list(ALGORITHMS.values()), title=None,
+                    header=alt.Header(labelAngle=0, labelAlign="left", labelAnchor="start", labelFontSize=13,
+                                      labelFontWeight=600, labelOrient="top")))
+        .resolve_scale(y="independent"))
+
+
 def short(model: str) -> str:
     """'2. Bagging-SVM (default)' -> 'Bagging-SVM'."""
     return model.split(". ", 1)[-1].replace(" (default)", "")
 
 
-tab_sheets, *tabs = st.tabs(["Each model", "Part A · default settings", "Missing values", "Feature selection",
+tab_sheets, *tabs = st.tabs(["Each model", "Part A · default settings", "Feature selection",
                               "Tuning", "Part B · final models", "Part B · blending", "Is the gap real?",
-                              "Learning curves", "Stress test"])
-tab_blend = tabs.pop(5)  # keeps the tabs[i] numbering below unchanged
+                              "Learning curves"])
+tab_blend = tabs.pop(4)  # keeps the tabs[i] numbering below unchanged
 
 BLEND_HOW = {"Equal-weight soft vote": "Plain average of the four models' chances",
              "Tuned-weight soft vote": "Weighted average; weights learned on practice predictions",
@@ -458,7 +457,7 @@ with tab_blend:
             + (f"On the test set it scores {hold['team']['F1']:.4f} vs {hold[top['model']]['F1']:.4f}, "
                f"{'a tie' if p >= 0.05 else 'a real gain'} (McNemar p = {p:.2f}). " if p is not None else "")
             + (f"The learned weights are {w_txt}: the blend leans on the two strongest models, because KNN and SVM "
-               "mostly get wrong the same passengers (Compare the models → Mistakes). " if w_txt else "")
+               "mostly get wrong the same passengers (Model Comparison → Mistakes). " if w_txt else "")
             + "The app still uses XGBoost alone for each passenger: the gain is small, and the blend needs all four "
               "models to run and loses XGBoost's exact explanations.")
         rows = [{"Model": r["model"], "How it mixes": BLEND_HOW.get(r["model"], "-"), **{m: r[m] for m in ui.METRICS}}
@@ -512,7 +511,7 @@ with tabs[0]:
         df = focus(pd.concat([d for d in [base_df, partA] if d is not None], ignore_index=True))
         st.markdown(f"Part A: every model with default settings, scored with the same {K}-fold cross-validation "
                     f"on all {N_TRAIN:,} training rows.")
-        metric = st.selectbox("Metric", ui.METRICS, index=ui.METRICS.index("F1"), key="pa_metric")
+        metric = st.segmented_control("Metric", ui.METRICS, default="F1", required=True, key="pa_metric")
         st.altair_chart(metric_dots(df, metric), width="stretch")
         st.caption(DOTS_NOTE + " The business-rule baseline scores far lower, so it is only in the table below.")
         cols = ["model", "owner", "stage", *ui.METRICS, "F1_std", "fit_s", "predict_ms_per_row"]
@@ -530,41 +529,6 @@ with tabs[0]:
             st.altair_chart(ui.themed(box.properties(height=30 * folds["model"].nunique())), width="stretch")
 
 with tabs[1]:
-    df, meta = load("cv_missing.csv"), load("missing_meta.json")
-    if df is None:
-        missing("missing")
-    else:
-        df = df.copy()
-        df[["model_family", "strategy"]] = df["model"].str.split(" \\| ", expand=True)
-        # 'Drop incomplete rows' scores a smaller row set, so it is not comparable with the other strategies
-        same_rows = df[df["rows_used"] == df["rows_used"].max()]
-        spread = same_rows.groupby("model_family")["F1"].agg(lambda v: v.max() - v.min())
-        noise = same_rows.groupby("model_family")["F1_std"].mean()
-        verdict = "; ".join(f"{fam}: strategies differ by {spread[fam] * 100:.2f} pts, while folds vary by "
-                            f"{noise[fam] * 100:.2f} pts (std)" for fam in spread.index)
-        conclusion(verdict + ". " + ("No strategy is clearly better. We keep the default because it keeps every "
-                                     "passenger: a new passenger with a missing value cannot simply be dropped."
-                                     if (spread <= noise).all() else
-                                     "Some strategies differ by more than the fold-to-fold noise; see the table."))
-        share = f"{meta['incomplete_share']:.1%} of passengers" if meta else "Some passengers"
-        st.markdown(f"**Owner: Member 1.** {share} have a missing arrival delay or a rating of 0 (N/A). Each way of "
-                    f"filling these gaps is scored with the same {K}-fold cross-validation on a "
-                    f"{CFG['study_rows']:,}-row sample. Two model types are used: KNN, which is sensitive to filled-in "
-                    "values because it measures distances, and XGBoost.")
-        dropped = df.loc[df["rows_used"] < df["rows_used"].max(), "rows_used"]
-        if len(dropped):
-            ui.note(f"<b>Drop incomplete rows</b> is scored on {int(dropped.iloc[0]):,} rows instead of "
-                    f"{int(df['rows_used'].max()):,}, so its score cannot be compared directly with the others.", warn=True)
-        for fam, d in df.groupby("model_family", sort=False):
-            st.markdown(f"#### {fam}")
-            st.altair_chart(metric_dots(d.assign(model=d["strategy"]), "F1", height_per=30, color="single"),
-                            width="stretch")
-        st.caption(DOTS_NOTE + " Each model type has its own axis: compare strategies within a chart, not across charts.")
-        ui.table(localise(df[["model_family", "strategy", "rows_used", *ui.METRICS, "F1_std"]]),
-                 fmt={**{c: "{:.4f}" for c in [*ui.METRICS, "F1 spread (std)"]}, "Rows used": "{:,.0f}"},
-                 muted=["Model type"])
-
-with tabs[2]:
     df, mi = load("cv_features.csv"), load("feature_mi.csv")
     if df is None:
         missing("features")
@@ -577,7 +541,7 @@ with tabs[2]:
                       if len(ties) else "Every smaller set ranked by mutual information scores lower")
                    + "; smaller sets lose accuracy, and dropping the derived or demographic features costs a little. "
                      "We keep all features: removing some gains nothing, and the full set feeds the explanations "
-                     "on Why the model decides.")
+                     "on Why It Decides.")
         st.markdown(f"A shared experiment on a {CFG['study_rows']:,}-row sample, using XGBoost with default "
                     f"settings and {K}-fold cross-validation. Features are picked inside each fold, so the choice "
                     "never sees the rows it is scored on.")
@@ -596,14 +560,14 @@ with tabs[2]:
             st.altair_chart(metric_dots(df, color="single"), width="stretch")
             st.caption(DOTS_NOTE)
 
-with tabs[3]:
+with tabs[2]:
     trials, params = load("tuning_trials.csv"), load("tuned_params_table.csv")
     if trials is None:
         missing("tune")
     else:
         tuning_tab(trials, params)
 
-with tabs[4]:
+with tabs[3]:
     final, partA = load("cv_final.csv"), load("cv_partA.csv")
     if final is None:
         missing("final")
@@ -621,8 +585,8 @@ with tabs[4]:
             top = d.loc[d["F1"].idxmax()]
             base = d[d["stage"] == "Part A - base"]
             gain = f" ({pts(top['F1'] - base.iloc[0]['F1'])} vs {short(base.iloc[0]['model'])})" if len(base) else ""
-            best_lines.append(f"{o}: {short(top['model'])} F1 {top['F1']:.4f}{gain}")
-        conclusion("Best version per member (cross-validation F1): " + "; ".join(best_lines) + ".")
+            best_lines.append(f"{ui.mname(OWNER_KEY[o])}: {short(top['model'])} F1 {top['F1']:.4f}{gain}")
+        conclusion("Best version per model (cross-validation F1): " + "; ".join(best_lines) + ".")
         st.markdown(f"Part B: each member's model goes from default → tuned → an advanced technique. All are scored "
                     f"with the same {K}-fold cross-validation on all {N_TRAIN:,} training rows.")
         # a tuned row identical to an advanced row is the same model (tuning already picked that technique)
@@ -635,14 +599,15 @@ with tabs[4]:
         if same:
             ui.note(" · ".join(same) + " are the same model: tuning had already switched that technique on, so both "
                                       "rows have the same scores.")
-        st.altair_chart(metric_dots(df), width="stretch")
-        st.caption(DOTS_NOTE)
+        st.altair_chart(progression_chart(df), width="stretch")
+        st.caption(DOTS_NOTE + " Each row of panels is one algorithm, read top to bottom: default → ensemble → "
+                   "tuned ensemble, then the other techniques tried.")
         ui.table(localise(df[["model", "owner", "stage", *ui.METRICS, "F1_std", "fit_s"]]
                           .sort_values(["owner", "F1"], ascending=[True, False])),
                  fmt={**{c: "{:.4f}" for c in [*ui.METRICS, "F1 spread (std)"]}, "Training time (s)": "{:.1f}"},
                  best=ui.METRICS, muted=["Owner", "Stage"])
 
-with tabs[5]:
+with tabs[4]:
     t52, ci = load("stat_5x2cv.csv"), load("stat_bootstrap.csv")
     preds = ui.load_test_predictions()
     y = preds["y_true"].to_numpy()
@@ -706,7 +671,7 @@ with tabs[5]:
                    "score could move. Overlapping lines mean the test set cannot tell those models apart on this "
                    "metric. The business-rule baseline is left out; the McNemar table above compares it.")
 
-with tabs[6]:
+with tabs[5]:
     lc = load("learning_curves.csv")
     if lc is None:
         missing("analysis")
@@ -742,36 +707,3 @@ with tabs[6]:
                    f"3-fold cross-validation on a {CFG['study_rows']:,}-row sample, so the largest size here is "
                    f"{int(sizes[-1]):,} rows; the final models train on all {N_TRAIN:,}. A big gap between the "
                    "lines = over-fitting (variance). Both lines low = under-fitting (bias).")
-
-with tabs[7]:
-    rb = load("robustness.csv")
-    if rb is None:
-        missing("analysis")
-    else:
-        rb = rb[rb["model"].isin(focus_keys(list(KEY_OWNER)))]
-        hidden = rb[rb["test"].str.startswith("Ratings hidden")]
-        if len(hidden):
-            lvl = sorted(hidden["level"].unique())[1]
-            drop = (hidden[hidden["level"] == 0].set_index("model")["F1"]
-                    - hidden[hidden["level"] == lvl].set_index("model")["F1"])
-            noisy = rb[rb["test"].str.startswith("Gaussian")]
-            nd = (noisy[noisy["level"] == 0].set_index("model")["F1"]
-                  - noisy[noisy["level"] == noisy["level"].max()].set_index("model")["F1"])
-            conclusion(f"Hiding {lvl:.0%} of ratings cuts F1 by {drop.min() * 100:.1f}-{drop.max() * 100:.1f} pts "
-                       f"(least for {ui.mname(drop.idxmin())}). Adding random noise ({noisy['level'].max():g}× std) "
-                       f"to age, distance and delays costs at most {nd.max() * 100:.1f} pts. So the models rely on "
-                       "complete service ratings far more than on trip details.")
-        st.markdown("We damage the inputs on purpose and watch F1 fall. Scored on 8,000 test-set passengers. "
-                    "Hidden ratings are set to 0 (N/A), like a passenger who skips a question.")
-        rb = rb.assign(model=rb["model"].map(ui.mname))
-        titles = {"Gaussian": "Noise added (× the column's std)", "Ratings": "Share of ratings hidden"}
-        for test in rb["test"].unique():
-            st.markdown(f"#### {test}")
-            d = rb[rb["test"] == test]
-            fmt = "%" if test.startswith("Ratings") else ".2f"
-            st.altair_chart(ui.themed(alt.Chart(d).mark_line(point=True, strokeWidth=2.5).encode(
-                x=alt.X("level:Q", title=titles[test.split()[0]], axis=alt.Axis(format=fmt)),
-                y=alt.Y("F1:Q", scale=alt.Scale(zero=False)),
-                color=alt.Color("model:N", legend=alt.Legend(orient="bottom", title=None)),
-                tooltip=["model", "level", alt.Tooltip("F1:Q", format=".4f")]).properties(height=260)),
-                width="stretch")

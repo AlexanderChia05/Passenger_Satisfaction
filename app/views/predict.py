@@ -10,7 +10,7 @@ import ui
 from ui import C
 from src.whatif import DEFAULT_COSTS, counterfactual
 
-ui.header("Try a passenger",
+ui.header("Showcase",
           "Pick a cabin, describe a passenger and rate their service. Every model then says if they will be "
           "satisfied, next to a simple business rule.")
 
@@ -196,9 +196,8 @@ with right:
                                "application/pdf", width="stretch")
     with r2:
         with st.popover("Record what the passenger said", width="stretch"):
-            st.caption("Saved to artifacts/feedback.csv. Compare the models → Feedback log shows how often the "
-                       "model was right. To retrain on these rows, add them to the training data and re-run "
-                       "train_full.py.")
+            st.caption("Saved to artifacts/feedback.csv. To retrain on these rows, add them to the training data "
+                       "and re-run train_full.py.")
             actual = st.radio("What did the passenger really say?", ["satisfied", "neutral or dissatisfied"])
             if st.button("Save feedback", key="fb_btn"):
                 row = {**{c: X.iloc[0][c] for c in C.FEATURE_COLS}, C.TARGET: actual, "p_team": round(p_team, 4),

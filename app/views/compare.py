@@ -10,7 +10,7 @@ from src.evaluation import metrics_from_proba
 from ui import C
 
 meta = ui.load_metrics()
-ui.header("Compare the models",
+ui.header("Model Comparison",
           "See how each model scores on passengers it never saw, where it goes wrong, and which one to pick."
           + " " + ("Tuned models trained on the full training set." if meta.get("mode") == "full"
                    else "Prototype numbers: untuned models trained on a 20k-row sample."))
@@ -18,8 +18,8 @@ ui.header("Compare the models",
 m = meta["models"]
 preds = ui.load_test_predictions()
 y = preds["y_true"].to_numpy()
-tab_group, tab_over, tab_err, tab_duel, tab_short, tab_fb = st.tabs(
-    ["Test on a group", "Leaderboard", "Mistakes", "Head to head", "Pick the best", "Feedback log"])
+tab_group, tab_over, tab_err, tab_duel = st.tabs(
+    ["Test on a group", "Leaderboard & pick", "Mistakes", "Head to head"])
 
 GROUP_FILTERS = {C.CLASS_COL: "Cabin", "Type of Travel": "Type of travel", "Customer Type": "Customer type"}
 DELAY_COLS = ["Departure Delay in Minutes", "Arrival Delay in Minutes"]
@@ -136,7 +136,7 @@ with tab_over:
             f"F1 {m[best]['F1']:.4f}, accuracy {m[best]['Accuracy']*100:.2f}%. That is {gain:.1f} pts more accurate "
             "than the simple business rule. We only report this; the models were picked on cross-validation.")
     k = st.columns(4)
-    # reported, not selected: the headline model is chosen on CV (How the models were built), never on this test set
+    # reported, not selected: the headline model is chosen on CV (Model Building), never on this test set
     k[0].markdown(ui.kpi("Highest test-set F1", ui.mname(best), ui.ACCENT, "for reporting only; picked on cross-validation"),
                   unsafe_allow_html=True)
     k[1].markdown(ui.kpi("Its accuracy", f"{m[best]['Accuracy']*100:.2f}%"), unsafe_allow_html=True)
@@ -200,14 +200,29 @@ with tab_duel:
                 if pval < 0.05 else "The gap between these two models could just be luck.")
                 + f" (McNemar test, which checks if the gap is bigger than chance: χ² = {stat:.1f}, p = {pval:.2g}; "
                   "p < 0.05 means a real difference.)")
-    k = st.columns(4)
-    k[0].markdown(ui.kpi("Disagree on", "{n:,} passengers".format(n=int((pa != pb).sum())), ui.ACCENT),
-                  unsafe_allow_html=True)
-    k[1].markdown(ui.kpi("Only {m} right".format(m=ui.mname(m1)), f"{only_a:,}", ui.MODEL_COLORS.get(m1, ui.ACCENT)),
-                  unsafe_allow_html=True)
-    k[2].markdown(ui.kpi("Only {m} right".format(m=ui.mname(m2)), f"{only_b:,}", ui.MODEL_COLORS.get(m2, ui.ACCENT)),
-                  unsafe_allow_html=True)
-    k[3].markdown(ui.kpi("Both wrong", f"{int((~ra & ~rb).sum()):,}", ui.BAD), unsafe_allow_html=True)
+    # 2x2 grid: rows = Model A right/wrong, columns = Model B right/wrong, so each count sits under its model name
+    na, nb = ui.mname(m1), ui.mname(m2)
+    both_ok, both_bad = int((ra & rb).sum()), int((~ra & ~rb).sum())
+    grid = pd.DataFrame([
+        {"A": f"{na} right", "B": f"{nb} right", "n": both_ok, "what": "Both right", "fill": "#1f3a2e"},
+        {"A": f"{na} right", "B": f"{nb} wrong", "n": only_a, "what": f"Only {na} right",
+         "fill": ui.MODEL_COLORS.get(m1, ui.ACCENT)},
+        {"A": f"{na} wrong", "B": f"{nb} right", "n": only_b, "what": f"Only {nb} right",
+         "fill": ui.MODEL_COLORS.get(m2, ui.ACCENT)},
+        {"A": f"{na} wrong", "B": f"{nb} wrong", "n": both_bad, "what": "Both wrong", "fill": ui.BAD}])
+    grid["label"] = grid["what"] + ": " + grid["n"].map("{:,}".format)
+    grid["ink"] = ["#ffffff", "#0e1117", "#0e1117", "#ffffff"]  # dark text on the light model colours
+    x = alt.X("B:N", sort=[f"{nb} right", f"{nb} wrong"], title=f"Model B · {nb}",
+              axis=alt.Axis(orient="top", labelAngle=0))
+    yy = alt.Y("A:N", sort=[f"{na} right", f"{na} wrong"], title=f"Model A · {na}")
+    cells = alt.Chart(grid).mark_rect(cornerRadius=6, stroke="#0e1117", strokeWidth=4).encode(
+        x=x, y=yy, color=alt.Color("fill:N", scale=None), tooltip=["what", alt.Tooltip("n:Q", format=",")])
+    text = alt.Chart(grid).mark_text(fontSize=14, fontWeight=600).encode(
+        x=x, y=yy, text="label:N", color=alt.Color("ink:N", scale=None))
+    st.altair_chart(ui.themed((cells + text).properties(height=220)), width="stretch")
+    st.caption(f"All {len(y):,} test passengers, split by whether each model got them right. The two coloured "
+               f"cells are where the models disagree ({only_a + only_b:,} passengers); only those count in the "
+               "McNemar test above.")
     st.markdown("#### Which passengers do they disagree on?")
     # same model on both sides: keep one probability column (duplicate names crash st.dataframe)
     dis = preds.loc[pa != pb, C.FEATURE_COLS + list(dict.fromkeys([m1, m2])) + ["y_true"]].copy()
@@ -220,7 +235,9 @@ with tab_duel:
                  column_config={m1: st.column_config.ProgressColumn(ui.mname(m1), min_value=0, max_value=1, format="%.2f"),
                                 m2: st.column_config.ProgressColumn(ui.mname(m2), min_value=0, max_value=1, format="%.2f")})
 
-with tab_short:
+with tab_over:  # second half of the Leaderboard tab: the shortlist and the pick
+    st.divider()
+    st.markdown("#### Which model to pick?")
     # Part A.7: shortlist on effectiveness, generalisation, efficiency, robustness and interpretability, not F1 alone.
     cv_path, rob_path = ui.EXP_DIR / "cv_final.csv", ui.EXP_DIR / "robustness.csv"
     if not cv_path.exists():
@@ -266,31 +283,7 @@ with tab_short:
                                                          "Monotonic violations"], muted=["Explanations"])
         st.caption("CV F1: score of the tuned model in cross-validation on all training rows. Hold-out - CV: test-set "
                    "F1 minus CV F1; near 0 means the CV score holds for new passengers. Predict and fit times show "
-                   "speed. F1 lost: drop when 20% of ratings are hidden (How the models were built → Stress test). "
+                   "speed. F1 lost: drop when 20% of ratings are hidden. "
                    "Monotonic violations: share of passengers whose chance of being satisfied goes down when one "
                    "rating goes up by a star; lower is better. Whether two models truly differ is tested in "
-                   "How the models were built → Is the gap real?")
-
-with tab_fb:
-    path = C.ARTIFACTS / "feedback.csv"
-    if not path.exists():
-        ui.note("No feedback yet. On <b>Try a passenger</b>, use <b>Record actual outcome</b> to log what really happened.")
-    else:
-        fb = pd.read_csv(path)
-        right = (fb["predicted"] == fb[C.TARGET]).mean()
-        ui.note(f"<b>In short.</b> The model was right for {right*100:.0f}% of the {len(fb):,} "
-                f"passenger{'s' if len(fb) != 1 else ''} whose real outcome was logged.")
-        k = st.columns(3)
-        k[0].markdown(ui.kpi("Feedback records", f"{len(fb):,}"), unsafe_allow_html=True)
-        k[1].markdown(ui.kpi("Live accuracy", f"{right*100:.0f}%", ui.GOOD if right >= .9 else ui.ACCENT), unsafe_allow_html=True)
-        k[2].markdown(ui.kpi("Errors to learn from", f"{int((fb['predicted'] != fb[C.TARGET]).sum()):,}", ui.BAD),
-                      unsafe_allow_html=True)
-        shown = fb.iloc[::-1].copy()
-        for c in C.CAT_COLS + [C.TARGET, "predicted"]:
-            if c in shown:
-                shown[c] = shown[c].map(lambda v: v if isinstance(v, str) else v)
-        if C.CLASS_COL in shown:
-            shown[C.CLASS_COL] = shown[C.CLASS_COL].map(lambda v: C.CABIN_NAMES.get(v, v) if isinstance(v, str) else v)
-        st.dataframe(shown, hide_index=True, width="stretch")
-        st.caption("Real outcomes logged to track how the model does in use, newest first. They are not used for "
-                   "training yet; to use them, add these rows and re-run train_full.py.")
+                   "Model Building → Is the gap real?")
