@@ -18,8 +18,8 @@ ui.header("Model Comparison",
 m = meta["models"]
 preds = ui.load_test_predictions()
 y = preds["y_true"].to_numpy()
-tab_group, tab_over, tab_err, tab_duel = st.tabs(
-    ["Test on a group", "Leaderboard & pick", "Mistakes", "Head to head"])
+tab_group, tab_over, tab_err, tab_duel, tab_rob, tab_fair = st.tabs(
+    ["Test on a group", "Leaderboard & pick", "Mistakes", "Head to head", "Robustness", "Fairness"])
 
 GROUP_FILTERS = {C.CLASS_COL: "Cabin", "Type of Travel": "Type of travel", "Customer Type": "Customer type"}
 DELAY_COLS = ["Departure Delay in Minutes", "Arrival Delay in Minutes"]
@@ -287,3 +287,90 @@ with tab_over:  # second half of the Leaderboard tab: the shortlist and the pick
                    "Monotonic violations: share of passengers whose chance of being satisfied goes down when one "
                    "rating goes up by a star; lower is better. Whether two models truly differ is tested in "
                    "Model Building → Is the gap real?")
+
+
+with tab_rob:
+    # Part A.2 / B.3: does the score hold on new passengers, and under damaged inputs?
+    cv_path, rob_path = ui.EXP_DIR / "cv_final.csv", ui.EXP_DIR / "robustness.csv"
+    if not (cv_path.exists() and rob_path.exists()):
+        ui.note("Needs the full experiments. Run <code>python train_full.py --steps final analysis</code>.", warn=True)
+    else:
+        cv = pd.read_csv(cv_path)
+        cv = cv[cv["stage"] == "Part B - tuned"].set_index("model")
+        keys = [k for k in ui.MEMBER_MODELS if k in cv.index]
+        held = pd.DataFrame({"Model": [ui.mname(k) for k in keys],
+                             "CV F1 (training data)": [cv.loc[k, "F1"] for k in keys],
+                             "Test F1 (new passengers)": [m[k]["F1"] for k in keys]})
+        held["Difference (pts)"] = (held["Test F1 (new passengers)"] - held["CV F1 (training data)"]) * 100
+        rb = pd.read_csv(rob_path)
+        rb = rb[rb["model"].isin(keys)]
+        hidden = rb[rb["test"].str.startswith("Ratings hidden")]
+        noisy = rb[rb["test"].str.startswith("Gaussian")]
+        lvl = sorted(hidden["level"].unique())[1]
+        drop = (hidden[hidden["level"] == 0].set_index("model")["F1"]
+                - hidden[hidden["level"] == lvl].set_index("model")["F1"])
+        nd = (noisy[noisy["level"] == 0].set_index("model")["F1"]
+              - noisy[noisy["level"] == noisy["level"].max()].set_index("model")["F1"])
+        ui.note(f"<b>In short.</b> On new passengers every model scores within "
+                f"{held['Difference (pts)'].abs().max():.2f} pts of its cross-validation F1, so the scores hold. "
+                f"Hiding {lvl:.0%} of ratings cuts F1 by {drop.min() * 100:.1f}-{drop.max() * 100:.1f} pts (least for "
+                f"{ui.mname(drop.idxmin())}); adding noise ({noisy['level'].max():g}× std) to age, distance and delays "
+                f"costs at most {nd.max() * 100:.1f} pts. The models rely on complete service ratings far more than "
+                "on trip details.")
+        st.markdown("#### Does the score hold on new passengers?")
+        ui.table(held, fmt={"CV F1 (training data)": "{:.4f}", "Test F1 (new passengers)": "{:.4f}",
+                            "Difference (pts)": "{:+.2f}"}, best=["Test F1 (new passengers)"])
+        st.caption("CV F1: 5-fold cross-validation on the 103,904 training passengers. Test F1: the 25,976 passengers "
+                   "no model saw. A difference near 0 means the model generalises.")
+        st.markdown("#### What if the inputs are damaged?")
+        st.markdown("We damage the inputs on purpose and watch F1 fall, on 8,000 test passengers. Hidden ratings "
+                    "are set to 0 (N/A), like a passenger who skips a question.")
+        rb = rb.assign(model=rb["model"].map(ui.mname))
+        titles = {"Gaussian": "Noise added (× the column's std)", "Ratings": "Share of ratings hidden"}
+        for col, test in zip(st.columns(2, gap="large"), rb["test"].unique()):
+            d = rb[rb["test"] == test]
+            col.markdown(f"**{test}**")
+            col.altair_chart(ui.themed(alt.Chart(d).mark_line(point=True, strokeWidth=2.5).encode(
+                x=alt.X("level:Q", title=titles[test.split()[0]],
+                        axis=alt.Axis(format="%" if test.startswith("Ratings") else ".2f")),
+                y=alt.Y("F1:Q", scale=alt.Scale(zero=False)),
+                color=alt.Color("model:N", scale=ui.color_scale(keys), legend=ui.bottom_legend(2)),
+                tooltip=["model", "level", alt.Tooltip("F1:Q", format=".4f")]).properties(height=280)),
+                width="stretch")
+        st.caption("Test on a group (first tab) runs the same stress on any passenger group you choose.")
+
+with tab_fair:
+    # Part A.4: potential biases. Error rates per passenger group on the test set.
+    fair_path = ui.EXP_DIR / "fairness.csv"
+    if not fair_path.exists():
+        ui.note("Needs <code>experiments/fairness.csv</code> from the full training run.", warn=True)
+    else:
+        fair = pd.read_csv(fair_path)
+        a, b = st.columns(2)
+        f_model = a.selectbox("Model", [k for k in ui.MEMBER_MODELS if k in set(fair["model"])], format_func=ui.mname,
+                              index=ui.MEMBER_MODELS.index(ui.HEADLINE), key="fair_model")
+        f_attr = b.selectbox("Compare groups by", fair["attribute"].drop_duplicates().tolist(), key="fair_attr")
+        shown = fair[(fair["model"] == f_model) & (fair["attribute"] == f_attr)].copy()
+        shown["Group"] = shown["group"].map(lambda v: C.CABIN_NAMES.get(v, v))
+        gap = shown["missed_unhappy_rate"].max() - shown["missed_unhappy_rate"].min()
+        hardest = shown.loc[shown["missed_unhappy_rate"].idxmax(), "Group"]
+        ui.note(f"<b>In short.</b> By {f_attr.lower()}, {ui.mname(f_model)} misses unhappy passengers most often for "
+                f"<b>{hardest}</b>; the gap between groups is {gap:.1%}. A gap is a signal to investigate (group size, "
+                "how many are satisfied, input quality), not proof that the group causes the error.", warn=gap >= .05)
+        long = shown.melt(["Group", "n"], ["missed_unhappy_rate", "false_alarm_rate"], var_name="Error", value_name="Rate")
+        long["Error"] = long["Error"].map({"missed_unhappy_rate": "Missed unhappy", "false_alarm_rate": "False alarm"})
+        st.altair_chart(ui.themed(alt.Chart(long).mark_bar(cornerRadiusEnd=3).encode(
+            x=alt.X("Rate:Q", axis=alt.Axis(format="%"), title="Error rate within the group"),
+            y=alt.Y("Group:N", title=None),
+            yOffset="Error:N",
+            color=alt.Color("Error:N", scale=alt.Scale(domain=["Missed unhappy", "False alarm"], range=[ui.BAD, ui.ACCENT]),
+                            legend=ui.bottom_legend()),
+            tooltip=["Group", "Error", alt.Tooltip("Rate:Q", format=".2%"), alt.Tooltip("n:Q", title="Passengers", format=",")]
+        ).properties(height=max(120, 60 * len(shown)))), width="stretch")
+        ui.table(shown[["Group", "n", "accuracy", "F1", "missed_unhappy_rate", "false_alarm_rate"]].rename(columns={
+            "n": "Passengers", "accuracy": "Accuracy", "missed_unhappy_rate": "Missed unhappy",
+            "false_alarm_rate": "False alarm"}),
+            fmt={"Passengers": "{:,}", "Accuracy": "{:.4f}", "F1": "{:.4f}", "Missed unhappy": "{:.1%}",
+                 "False alarm": "{:.1%}"}, low_best=["Missed unhappy", "False alarm"], best=["Accuracy", "F1"])
+        st.caption("Missed unhappy: share of truly dissatisfied passengers the model calls satisfied. False alarm: share "
+                   "of truly satisfied passengers called dissatisfied. Both on the 25,976 test passengers.")

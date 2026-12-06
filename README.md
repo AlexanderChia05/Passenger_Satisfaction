@@ -2,9 +2,8 @@
 
 BMDS2114 Machine Learning assignment. A Streamlit system that predicts whether an airline passenger
 will be **satisfied** or **neutral / dissatisfied**, compares four members' algorithms (each with an
-ensemble technique) against two baselines, and turns predictions into practical decisions
-(cost-aware decision policy, service-recovery steps in the passenger report). M4 XGBoost gives the single-passenger verdict
-and every page also shows the other members' predictions. XGBoost is not the top scorer (MLP ensemble F1
+ensemble technique) against two baselines, and explains every prediction (SHAP, IF-THEN rules).
+M4 XGBoost gives the single-passenger verdict and the Showcase page also shows the other members' predictions. XGBoost is not the top scorer (MLP ensemble F1
 0.9593 vs 0.9590; McNemar p = 0.70, 5x2cv t-test p = 0.28, not significant): it was chosen because it trains
 about 18x faster, gives exact per-passenger TreeSHAP explanations and has a monotone variant.
 
@@ -31,17 +30,18 @@ pip install -r requirements.txt
 python -m streamlit run app/streamlit_app.py
 ```
 
-Open http://localhost:8501. The sidebar should say **tuned models**.
+Open http://localhost:8501. The Showcase page opens first.
 Always run commands from the project root (not from `app/`), otherwise `No module named 'src'`.
 
-> If the sidebar says **prototype models**, `artifacts/full/models.joblib` is missing; check the clone finished.
+> If the app says "Run `python train_full.py` for the full system", `artifacts/full/models.joblib` is missing;
+> check the clone finished.
 > Models are split into `models.joblib`, `variants.joblib`, `variants_team.joblib` and `trust.joblib`
 > (each under GitHub's 100 MB limit); the first app start takes ~30 s to decompress them.
 
 Use Python 3.13 and the exact versions pinned in `requirements.txt` (scikit-learn 1.9.1, xgboost 3.4.1, ...):
 pickled models are only guaranteed to load and predict identically with the versions that saved them.
-The versions used for training are recorded in `artifacts/full/environment.json`; the app shows a warning in
-the sidebar if the installed versions differ. A virtual environment keeps them separate from other projects:
+The versions used for training are recorded in `artifacts/full/environment.json`; the app shows a warning at
+the top of the page if the installed versions differ. A virtual environment keeps them separate from other projects:
 
 ```bash
 python -m venv .venv
@@ -51,21 +51,21 @@ pip install -r requirements.txt
 
 ## App pages
 
-| Page (sidebar order) | What it does |
+Switch pages with the bar at the top left.
+
+| Page | What it does |
 |---|---|
-| Overview | The problem in plain words, how it is framed as ML (target, inputs, F1 as the main score, success criteria), the 8-step workflow linked to the page for each step, who built what, why XGBoost gives the verdict, and a glossary |
-| The data | What each column means, data problems (missing and hidden-missing values, outliers), which answers go with satisfaction, links between inputs (correlation, mutual information), train vs test drift (PSI), and the cleaning steps with the EDA finding behind each |
-| How the models were built | One sheet per model, then Part A (default settings), missing-value and feature-selection experiments, tuning before vs after, Part B final models, significance tests, learning curves and stress tests |
-| Compare the models | Test chosen models on a passenger group under stress, test-set leaderboard with ROC/PR curves, mistakes (error analysis), head-to-head McNemar test, pick the best (shortlist on score, speed, robustness and explainability), feedback log |
-| Why the model decides | What matters most (global SHAP and how each input moves the answer), drivers by passenger group, simple IF-THEN rules copied from XGBoost |
-| Try a passenger | Enter a passenger (or an example) and pick the cabin; XGBoost gives the verdict and the other models show whether they agree, with a 3D seat map, how sure it is, how unusual the passenger is, the reasons, and a PDF report |
-| Who gets a voucher | Set the voucher cost and the cost of losing an unhappy passenger; the threshold is chosen on training data and checked on the test set |
+| Showcase | Pick an example passenger (or edit trip details and the 14 service ratings); XGBoost gives the verdict on a 3D seat map, with its chance of satisfied, a 95% conformal confidence check, every other model's answer next to the business rule, and the reasons (SHAP for XGBoost, occlusion for the others) |
+| How It Works | Problem statement, the five-step system flow, where each step is shown, the four models and a glossary |
+| Model Building | One sheet per model, Part A (default settings), missing-value strategies, feature selection, tuning before vs after, Part B final models grouped by algorithm (default -> ensemble -> tuned -> other techniques), blending, significance tests and learning curves |
+| Model Comparison | Test chosen models on a passenger group under stress, test-set leaderboard with ROC/PR curves and the shortlist, mistakes (error analysis), head-to-head McNemar test, robustness (CV vs test, stress tests) and fairness (error rates by passenger group) |
+| Why It Decides | What matters most (global SHAP and how each input moves the answer), drivers by passenger group, simple IF-THEN rules copied from XGBoost |
 
 ## Project layout
 
 ```
 app/                Streamlit UI (streamlit_app.py = entry, views/ = pages, ui.py = shared helpers)
-src/                ML code: features, member models (src/members/m1..m4), tuning, evaluation, trust, what-if
+src/                ML code: features, member models (src/members/m1..m4), tuning, evaluation, trust
 data/raw/           Kaggle train.csv / test.csv
 artifacts/full/     Trained models + experiment results used by the app
 artifacts/          Small prototype models (fallback)
@@ -75,7 +75,7 @@ refresh_metrics.py  Recompute stage metrics, bootstrap CIs and surrogate rules f
 prototype_train.py  Quick prototype training (~1 min)
 eda.py              Exploratory data analysis -> reports/eda/ (charts, tables, eda_summary.md)
 plot_training_curves.py  Learning curves of the four ensembles -> reports/training/
-tests/              pytest suite (features, metrics, conformal, what-if, saved models)
+tests/              pytest suite (features, metrics, conformal, saved models)
 ```
 
 ## Tests
@@ -84,8 +84,8 @@ tests/              pytest suite (features, metrics, conformal, what-if, saved m
 python -m pytest
 ```
 
-30 tests, about 15 s. They cover data loading and validation, leak-free feature engineering, the metrics
-and statistical tests, the conformal coverage guarantee, the what-if searches, and that the committed
+24 tests, about 15 s. They cover data loading and validation, leak-free feature engineering, the metrics
+and statistical tests, the conformal coverage guarantee, and that the committed
 models still reproduce the saved hold-out predictions.
 
 ## Retraining (optional, ~3 hours on 8 cores)

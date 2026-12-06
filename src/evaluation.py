@@ -1,5 +1,4 @@
 """Evaluation engine: identical CV, metrics and statistical tests for every model."""
-import time
 
 import numpy as np
 import pandas as pd
@@ -46,32 +45,6 @@ def make_cv(n_splits=None, seed=C.SEED):
     return StratifiedKFold(n_splits or C.EXP["cv_folds"], shuffle=True, random_state=seed)
 
 
-def cv_oof(model, X, y, cv=None, name="model"):
-    """K-fold CV returning out-of-fold probabilities AND per-fold metrics.
-
-    One pass gives both the CV score and the OOF predictions later used by
-    the team ensemble and conformal calibration. Returns None if the model fails.
-    """
-    cv = cv or make_cv()
-    y = np.asarray(y)
-    oof = np.full(len(y), np.nan)
-    rows = []
-    for fold, (tr, va) in enumerate(cv.split(X, y)):
-        t0 = time.perf_counter()
-        try:
-            m = clone(model).fit(X.iloc[tr], y[tr])
-            fit_s = time.perf_counter() - t0
-            t1 = time.perf_counter()
-            p = m.predict_proba(X.iloc[va])[:, 1]
-        except Exception as exc:  # one broken model must not stop the whole experiment
-            print(f"  [{name}] fold {fold} failed: {type(exc).__name__}: {exc}")
-            return None
-        oof[va] = p
-        rows.append({"fold": fold, **metrics_from_proba(y[va], p), "fit_s": fit_s,
-                     "predict_ms_per_row": (time.perf_counter() - t1) / len(va) * 1000})
-    return oof, pd.DataFrame(rows)
-
-
 def summarize(name, owner, stage, fold_df) -> dict:
     """Mean and std of every metric across folds -> one results row."""
     row = {"model": name, "owner": owner, "stage": stage}
@@ -107,14 +80,6 @@ def paired_5x2cv(model_a, model_b, X, y, scorer=f1_score, seed=C.SEED) -> dict:
     var = ((diffs - diffs.mean(axis=1, keepdims=True)) ** 2).sum(axis=1)
     t = diffs[0, 0] / np.sqrt(var.mean()) if var.mean() > 0 else 0.0
     return {"mean_diff": float(diffs.mean()), "t": float(t), "p_value": float(2 * stats.t.sf(abs(t), df=5))}
-
-
-def bootstrap_ci(y, p, metric="F1", n=1000, seed=C.SEED) -> tuple[float, float]:
-    """95% bootstrap confidence interval of one metric (percentile method)."""
-    rng = np.random.default_rng(seed)
-    y, p = np.asarray(y), np.asarray(p)
-    vals = [metrics_from_proba(y[idx], p[idx])[metric] for idx in (rng.integers(0, len(y), len(y)) for _ in range(n))]
-    return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
 def bootstrap_cis(y, p, metrics=None, n=1000, seed=C.SEED) -> dict[str, tuple[float, float]]:

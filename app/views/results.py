@@ -154,7 +154,7 @@ headline()
 OWNER_KEY = {o: k for k, o in KEY_OWNER.items()}
 view = st.segmented_control("Focus", ["All"] + OWNERS, default="All", key="lab_focus",
                             format_func=lambda o: o if o == "All" else ui.mname(OWNER_KEY[o]))
-st.caption("Focus shows one model's results. It does not change Feature selection or "
+st.caption("Focus shows one model's results. It does not change Missing values, Feature selection or "
            "Part B · blending, which are shared experiments.")
 
 
@@ -422,10 +422,11 @@ def short(model: str) -> str:
     return model.split(". ", 1)[-1].replace(" (default)", "")
 
 
-tab_sheets, *tabs = st.tabs(["Each model", "Part A · default settings", "Feature selection",
+tab_sheets, *tabs = st.tabs(["Each model", "Part A · default settings", "Missing values", "Feature selection",
                               "Tuning", "Part B · final models", "Part B · blending", "Is the gap real?",
                               "Learning curves"])
-tab_blend = tabs.pop(4)  # keeps the tabs[i] numbering below unchanged
+tab_missing = tabs.pop(1)  # popped tabs keep the tabs[i] numbering below unchanged
+tab_blend = tabs.pop(4)
 
 BLEND_HOW = {"Equal-weight soft vote": "Plain average of the four models' chances",
              "Tuned-weight soft vote": "Weighted average; weights learned on practice predictions",
@@ -707,3 +708,38 @@ with tabs[5]:
                    f"3-fold cross-validation on a {CFG['study_rows']:,}-row sample, so the largest size here is "
                    f"{int(sizes[-1]):,} rows; the final models train on all {N_TRAIN:,}. A big gap between the "
                    "lines = over-fitting (variance). Both lines low = under-fitting (bias).")
+
+with tab_missing:  # Part B.1: different ways of handling missing values
+    df, meta = load("cv_missing.csv"), load("missing_meta.json")
+    if df is None:
+        missing("missing")
+    else:
+        df = df.copy()
+        df[["model_family", "strategy"]] = df["model"].str.split(" \\| ", expand=True)
+        # 'Drop incomplete rows' scores a smaller row set, so it is not comparable with the other strategies
+        same_rows = df[df["rows_used"] == df["rows_used"].max()]
+        spread = same_rows.groupby("model_family")["F1"].agg(lambda v: v.max() - v.min())
+        noise = same_rows.groupby("model_family")["F1_std"].mean()
+        verdict = "; ".join(f"{fam}: strategies differ by {spread[fam] * 100:.2f} pts, while folds vary by "
+                            f"{noise[fam] * 100:.2f} pts (std)" for fam in spread.index)
+        conclusion(verdict + ". " + ("No strategy is clearly better. We keep the default because it keeps every "
+                                     "passenger: a new passenger with a missing value cannot simply be dropped."
+                                     if (spread <= noise).all() else
+                                     "Some strategies differ by more than the fold-to-fold noise; see the table."))
+        share = f"{meta['incomplete_share']:.1%} of passengers" if meta else "Some passengers"
+        st.markdown(f"**Owner: Member 1.** {share} have a missing arrival delay or a rating of 0 (N/A). Each way of "
+                    f"filling these gaps is scored with the same {K}-fold cross-validation on a "
+                    f"{CFG['study_rows']:,}-row sample. Two model types are used: KNN, which is sensitive to filled-in "
+                    "values because it measures distances, and XGBoost.")
+        dropped = df.loc[df["rows_used"] < df["rows_used"].max(), "rows_used"]
+        if len(dropped):
+            ui.note(f"<b>Drop incomplete rows</b> is scored on {int(dropped.iloc[0]):,} rows instead of "
+                    f"{int(df['rows_used'].max()):,}, so its score cannot be compared directly with the others.", warn=True)
+        for fam, d in df.groupby("model_family", sort=False):
+            st.markdown(f"#### {fam}")
+            st.altair_chart(metric_dots(d.assign(model=d["strategy"]), "F1", height_per=30, color="single"),
+                            width="stretch")
+        st.caption(DOTS_NOTE + " Each model type has its own axis: compare strategies within a chart, not across charts.")
+        ui.table(localise(df[["model_family", "strategy", "rows_used", *ui.METRICS, "F1_std"]]),
+                 fmt={**{c: "{:.4f}" for c in [*ui.METRICS, "F1 spread (std)"]}, "Rows used": "{:,.0f}"},
+                 muted=["Model type"])

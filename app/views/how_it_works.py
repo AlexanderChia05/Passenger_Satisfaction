@@ -54,8 +54,8 @@ for col, (n, title, text) in zip(cols, STEPS):
 st.markdown("#### Where to see each step")
 for title, page, what in [
     ("Showcase", "views/predict.py", "Describe one passenger and see every model's answer and why."),
-    ("Model Building", "views/results.py", "Default → ensemble → tuned, per model, with learning curves."),
-    ("Model Comparison", "views/compare.py", "Test-set leaderboard, mistakes, head to head and the final pick."),
+    ("Model Building", "views/results.py", "Default → ensemble → tuned per model, missing-value handling, tuning and learning curves."),
+    ("Model Comparison", "views/compare.py", "Test-set leaderboard and final pick, mistakes, head to head, robustness and fairness."),
     ("Why It Decides", "views/explain.py", "Which ratings matter most, by passenger group, as IF-THEN rules."),
 ]:
     c = st.columns([1.2, 4], vertical_alignment="center")

@@ -567,7 +567,6 @@ def bottom_legend(columns: int | None = None, **kw) -> alt.Legend:
 
 
 # Six display metrics -> six distinct colours (Accuracy, Recall, Precision, F1, ROC-AUC, MCC)
-METRIC_COLORS = ["#f0b43c", "#3ddc97", "#5ab0ff", "#c792ea", "#ff8c42", "#e4e8ee"]
 
 
 def color_scale(keys):
