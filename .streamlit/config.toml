@@ -4,6 +4,8 @@ primaryColor = "#f0b43c"
 backgroundColor = "#0e1218"
 secondaryBackgroundColor = "#1b212b"
 textColor = "#e4e8ee"
+# Larger than the 16px default so the app reads from the back of a presentation room.
+baseFontSize = 19
 
 [server]
 headless = true

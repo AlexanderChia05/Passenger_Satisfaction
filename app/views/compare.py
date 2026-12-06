@@ -217,7 +217,7 @@ with tab_duel:
     yy = alt.Y("A:N", sort=[f"{na} right", f"{na} wrong"], title=f"Model A · {na}")
     cells = alt.Chart(grid).mark_rect(cornerRadius=6, stroke="#0e1117", strokeWidth=4).encode(
         x=x, y=yy, color=alt.Color("fill:N", scale=None), tooltip=["what", alt.Tooltip("n:Q", format=",")])
-    text = alt.Chart(grid).mark_text(fontSize=14, fontWeight=600).encode(
+    text = alt.Chart(grid).mark_text(fontSize=17, fontWeight=600).encode(
         x=x, y=yy, text="label:N", color=alt.Color("ink:N", scale=None))
     st.altair_chart(ui.themed((cells + text).properties(height=220)), width="stretch")
     st.caption(f"All {len(y):,} test passengers, split by whether each model got them right. The two coloured "

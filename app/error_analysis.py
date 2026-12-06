@@ -93,10 +93,10 @@ def render():
                                         range=["#1f2630", "#4a3a1c", "#4a2422"])),
         tooltip=["Actual", "Predicted", "kind", alt.Tooltip("count:Q", format=","),
                  alt.Tooltip("share:Q", format=".2%")])
-    num = base.mark_text(fontSize=20, fontWeight=500, color=ui.TEXT, dy=-12, font="JetBrains Mono").encode(
+    num = base.mark_text(fontSize=24, fontWeight=500, color=ui.TEXT, dy=-12, font="JetBrains Mono").encode(
         text=alt.Text("count:Q", format=","))
-    kind = base.mark_text(fontSize=11, color=ui.TEXT2, dy=10).encode(text="kind:N")
-    pct = base.mark_text(fontSize=11, color=ui.MUTED, dy=26, font="JetBrains Mono").encode(
+    kind = base.mark_text(fontSize=14, color=ui.TEXT2, dy=12).encode(text="kind:N")
+    pct = base.mark_text(fontSize=14, color=ui.MUTED, dy=30, font="JetBrains Mono").encode(
         text=alt.Text("share:Q", format=".1%"))
     a, b = st.columns([1, 1], gap="large")
     a.altair_chart(ui.themed((cells + num + kind + pct).properties(height=260)), width="stretch")

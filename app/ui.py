@@ -84,37 +84,6 @@ h1, h2, h3, h4 { font-family:'Instrument Sans',sans-serif !important; font-weigh
                   100% { transform:rotateX(-180deg); z-index:var(--z2); } }
 @media (prefers-reduced-motion: reduce) { .flap .leaf { animation-duration:1ms; animation-delay:0ms; } }
 
-/* Member agreement under the verdict */
-.votes-head { color:var(--text-2); font-size:.85rem; margin:-4px 0 8px; }
-.votes-head .muted { color:var(--muted); font-size:.78rem; }
-.votes { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 16px; }
-.vote { display:flex; align-items:baseline; gap:8px; padding:6px 10px; border:1px solid var(--line);
-        border-radius:8px; background:var(--panel); font-size:.82rem; }
-.vote .nm { color:var(--text-2); }
-.vote b { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-weight:500; }
-.vote .ag { color:var(--muted); font-size:.74rem; }
-
-/* Model cards */
-.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
-.card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
-.card.base { background:transparent; border-style:dashed; }
-.card.lead { border-color:rgba(240,180,60,.55); }
-.card.sel { background:var(--raised); border-color:var(--text-2); }
-/* Predict page: member cards are clickable (an invisible button covers each card) */
-.st-key-model_cards { display:grid !important; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px !important; }
-.st-key-model_cards > * { width:auto !important; min-width:0; }
-[class*="st-key-mc_"] { position:relative; gap:0 !important; height:100%; }
-[class*="st-key-mc_"] .card { height:100%; }
-[class*="st-key-mc_"] [data-testid="stButton"] { position:absolute; inset:0; z-index:2; }
-[class*="st-key-mc_"] [data-testid="stButton"] button { width:100%; height:100%; opacity:0; cursor:pointer; }
-[class*="st-key-mc_"]:hover .card:not(.sel) { border-color:var(--line-strong); }
-[class*="st-key-mc_"]:has(button:focus-visible) .card { outline:2px solid var(--accent); outline-offset:2px; }
-.card .role { font-size:.75rem; color:var(--muted); }
-.card .name { font-size:1rem; font-weight:500; color:var(--text); margin-top:2px; }
-.card .pct { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.6rem; font-weight:500;
-             line-height:1.2; margin-top:8px; }
-.card .bar { height:4px; border-radius:2px; background:var(--raised); margin:8px 0; overflow:hidden; }
-.card .bar > i { display:block; height:100%; border-radius:2px; }
 .chip { font-family:'JetBrains Mono',monospace; font-size:.75rem; color:var(--text-2); }
 .chip.good { color:var(--good); } .chip.bad { color:var(--bad); }
 
@@ -479,25 +448,6 @@ def flaps(word: str, good: bool, previous: str | None = None, previous_good: boo
     return f'<div class="flaps" role="img" aria-label="{word}">{"".join(tiles)}</div>'
 
 
-def model_card(key_: str, p: float, threshold: float = 0.5, selected: bool = False) -> str:
-    """HTML card with one model's probability and verdict. `selected` marks the card whose drivers are shown."""
-    info = MODEL_INFO[key_]
-    good = p >= threshold
-    kind = "base" if key_ in BASELINES else ("lead" if key_ == HEADLINE else "")
-    color = GOOD if good else BAD
-    return (f'<div class="card {kind}{" sel" if selected else ""}"><div class="role">{info["role"]}</div>'
-            f'<div class="name">{info["name"]}</div>'
-            f'<div class="pct" style="color:{color}">{p*100:.1f}%</div>'
-            f'<div class="bar"><i style="width:{p*100:.1f}%;background:{color}"></i></div>'
-            f'<span class="chip {"good" if good else "bad"}">{"Satisfied" if good else "Dissatisfied"}</span></div>')
-
-
-def cards_html(probs: pd.Series, order=None) -> str:
-    """Row of model cards, headline model first."""
-    order = order or ([HEADLINE] + [k for k in MEMBER_MODELS if k != HEADLINE] + BASELINES)
-    return '<div class="cards">' + "".join(model_card(k, float(probs[k])) for k in order if k in probs) + "</div>"
-
-
 def kpi(label: str, value: str, color: str = TEXT, sub: str = "") -> str:
     """Stat tile. `sub` is an optional one-line plain-language explanation under the value."""
     s = f'<div class="s">{sub}</div>' if sub else ""
@@ -601,13 +551,13 @@ def themed(chart: alt.Chart) -> alt.Chart:
             .configure_view(stroke=None)
             .configure_axis(labelColor=TEXT2, titleColor=TEXT2, gridColor="#1c222b", domainColor="#2a313c",
                             labelFont="JetBrains Mono", titleFont="Instrument Sans", labelLimit=260,
-                            labelFontSize=11, titleFontSize=12, titlePadding=10)
+                            labelFontSize=14, titleFontSize=15, titlePadding=10)
             .configure_axisBand(labelOverlap=False)
             .configure_axisX(labelAngle=0)
-            .configure_title(color=TEXT, font="Instrument Sans", fontSize=14, fontWeight=500,
+            .configure_title(color=TEXT, font="Instrument Sans", fontSize=17, fontWeight=500,
                              anchor="start", offset=12)
             .configure_header(labelColor=TEXT, titleColor=TEXT2, labelFont="Instrument Sans")
-            .configure_legend(labelColor=TEXT2, titleColor=TEXT2, labelFont="Instrument Sans", labelFontSize=12,
+            .configure_legend(labelColor=TEXT2, titleColor=TEXT2, labelFont="Instrument Sans", labelFontSize=15,
                               labelLimit=320, symbolSize=110, columnPadding=18, rowPadding=6, padding=6))
 
 

@@ -262,10 +262,10 @@ def convergence_chart(t: pd.DataFrame, key: str) -> alt.Chart:
     rule = alt.Chart(pd.DataFrame([{"v": default, "t": f"default {default:.4f}"}])).mark_rule(
         strokeDash=[5, 4], color="#e4e8ee", opacity=.7).encode(y="v:Q")
     rule_txt = alt.Chart(pd.DataFrame([{"v": default, "t": f"default settings {default:.4f}", "x": int(t["number"].max())}])
-                         ).mark_text(align="right", dy=10, fontSize=11, color="#a7b0bd").encode(x="x:Q", y="v:Q", text="t:N")
+                         ).mark_text(align="right", dy=10, fontSize=14, color="#a7b0bd").encode(x="x:Q", y="v:Q", text="t:N")
     star = alt.Chart(best).mark_point(shape="diamond", size=170, filled=True, color=color, stroke="#0e1218",
                                       strokeWidth=1.5).encode(x="number:Q", y="best:Q")
-    star_txt = alt.Chart(best).mark_text(dy=-14, fontSize=11, fontWeight=600, color="#e4e8ee").encode(
+    star_txt = alt.Chart(best).mark_text(dy=-14, fontSize=14, fontWeight=600, color="#e4e8ee").encode(
         x="number:Q", y="best:Q", text="label:N")
     return (dots + line + rule + rule_txt + star + star_txt).properties(height=250, title=TUNE_NAMES[key])
 
@@ -412,7 +412,7 @@ def progression_chart(df):
                                       alt.Tooltip("F1_std:Q", format=".4f")])
     return ui.themed(alt.layer(rule, dot, data=d).properties(width=460).facet(
         row=alt.Row("algorithm:N", sort=list(ALGORITHMS.values()), title=None,
-                    header=alt.Header(labelAngle=0, labelAlign="left", labelAnchor="start", labelFontSize=13,
+                    header=alt.Header(labelAngle=0, labelAlign="left", labelAnchor="start", labelFontSize=16,
                                       labelFontWeight=600, labelOrient="top")))
         .resolve_scale(y="independent"))
 
